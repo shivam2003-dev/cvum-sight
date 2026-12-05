@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job scheduling strategies for GPU clusters · NCA-AIIO course</title>
+<meta name="description" content="FIFO, gang, bin-packing, multi-queue and backfill scheduling, how to measure GPU efficiency, and when to use Slurm versus Kubernetes.">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="course.css?v=2">
+</head>
+<body data-slug="job-scheduling" data-total="29">
+<div class="rp"></div>
+<header class="topbar">
+<a class="logo" href="index.html"><span class="logo-mark">AI</span><span>NCA-AIIO Course<small>AI Infrastructure &amp; Operations</small></span></a>
+<nav class="topnav">
+<a href="index.html" class="s">Course home</a>
+<a class="s" href="index.html#d1">Domain 1</a><a class="s" href="index.html#d2">Domain 2</a><a class="s" href="index.html#d3">Domain 3</a>
+<a href="../posts/nca-aiio-pass-the-exam.html" class="s">Pass the exam</a>
+<span class="pill" id="pill">0 done</span>
+<button class="ib" id="theme" type="button" aria-label="Switch light or dark theme">◐</button>
+</nav>
+</header>
+<div class="wrap">
+<aside class="toc"><a class="back" href="index.html">← All lessons</a><div class="toc-title">On this page</div><nav id="tocnav"></nav>
+<div class="mini"><b>Course progress</b><div class="bar"><i id="minibar"></i></div><span class="score" id="minitxt"></span></div></aside>
+<main>
+<div class="hero"><div class="hico">⚙️</div>
+<div class="eyebrow">Domain 3 · AI Operations · 22% of the exam</div>
+<h1>Job scheduling strategies for GPU clusters</h1>
+<p>FIFO, gang, bin-packing, multi-queue and backfill scheduling, how to measure GPU efficiency, and when to use Slurm versus Kubernetes.</p>
+<div class="chips"><span class="chip">Lesson 26 of 29</span><span class="chip">~13 min read</span><span class="chip">4 quiz questions</span><span class="chip">5 key terms</span></div></div>
+<div class="box obj"><b class="l">Exam objectives this lesson covers</b><ul><li>Describe AI cluster orchestration and job scheduling essentials.</li><li>Articulate the key measures and criteria related to monitoring GPUs.</li></ul></div>
+
+<p>A job scheduler decides <b>who gets which GPUs, and when</b>. The Samsung SDS article starts from a simple problem: a job that needs 4 GPUs cannot start on a server with only 2 free, and a 4-GPU job placed on an 8-GPU server leaves 4 GPUs idle unless something else fits beside it. Scheduling policy decides how much of an expensive cluster sits idle.</p>
+<p>Try the three policies on the same queue, in arrival order: job A (4 GPUs), job B (8 GPUs, a whole node), then jobs C and D (2 GPUs each).</p>
+<div class="widget"><div class="ctl"><button type="button" class="t sch" data-s="fifo" aria-pressed="true">FIFO</button><button type="button" class="t sch" data-s="backfill" aria-pressed="false">Backfill</button><button type="button" class="t sch" data-s="pack" aria-pressed="false">Bin-packing</button><span class="out" id="scho"></span></div>
+<svg viewBox="0 0 700 240" role="img" aria-label="Scheduler comparison"><g id="schg"></g></svg></div>
+<h2><span class="n">01</span>The strategies</h2>
+<div class="tbl"><table><thead><tr><th>Strategy</th><th>How it works</th><th>Strength</th><th>Weakness</th></tr></thead><tbody><tr><td><b>FIFO</b></td><td>First in, first out</td><td>Simple and fair</td><td>A big job at the head blocks everyone; GPUs idle</td></tr><tr><td><b>Gang scheduling</b></td><td>Start a job only when <i>all</i> the GPUs, CPUs and memory it needs are free together</td><td>Distributed training never starts half-placed and hangs</td><td>Large jobs may wait longer</td></tr><tr><td><b>Bin-packing</b></td><td>Place each job on as few nodes as possible</td><td>Less network traffic for distributed jobs; keeps whole nodes free</td><td>Can create hot spots</td></tr><tr><td><b>Multi-queue</b></td><td>Separate queues (e.g. large ≥3 GPUs, small ≤2 GPUs)</td><td>Small jobs stop waiting behind large ones</td><td>Needs tuning</td></tr><tr><td><b>Backfill</b></td><td>Run smaller jobs in idle gaps if they finish before the reserved big job can start</td><td>Raises utilisation without delaying earlier jobs</td><td>Needs good runtime estimates</td></tr></tbody></table></div>
+<p>Samsung reports that splitting the queue cut average waiting time from about 32.3 hours under FIFO to 5.8 hours, and raised GPU efficiency by about 20%.</p>
+<h2><span class="n">02</span>Measuring it: GPU usage efficiency</h2>
+<p>The article’s metric is simple: <b>GPU efficiency = time GPUs were actively used ÷ total GPU time available</b>. Example: 100 GPUs over 100 hours = 10,000 GPU-hours. If 40 GPUs sat idle for 50 hours (2,000 GPU-hours), efficiency is 8,000 / 10,000 = <b>80%</b>. Track it with DCGM data per job, user and queue.</p>
+<h2><span class="n">03</span>Other scheduler features you should know</h2>
+<ul><li><b>Priorities and preemption</b>: urgent or production work can pause lower-priority jobs (which should checkpoint).</li><li><b>Quotas and fair share</b>: each team gets a guaranteed share, and can borrow idle capacity.</li><li><b>Topology awareness</b>: place a job’s GPUs on nodes under the same switch to cut network hops.</li><li><b>Health awareness</b>: skip nodes that DCGM marks unhealthy.</li></ul>
+<h2><span class="n">04</span>Job scheduling vs container orchestration</h2>
+<div class="tbl"><table><thead><tr><th></th><th>Slurm (job scheduler)</th><th>Kubernetes (orchestrator)</th></tr></thead><tbody><tr><td>Analogy</td><td>Air traffic controller: planes (jobs) to runways (GPU nodes)</td><td>Smart-city traffic system for always-on services</td></tr><tr><td>Workloads</td><td>Training, HPC, batch data processing</td><td>Inference, microservices, pipelines</td></tr><tr><td>Execution</td><td>Runs a job to completion</td><td>Keeps services running, autoscaling</td></tr><tr><td>Scheduling logic</td><td>Priority queues, fair share, gang, backfill</td><td>Load balancing, replica scaling</td></tr><tr><td>GPU integration</td><td>GRES GPU plugin, CUDA-aware, NCCL/GPUDirect</td><td>GPU Operator, MIG-aware, DCGM metrics</td></tr><tr><td>Interface</td><td>CLI: sbatch, srun, squeue</td><td>API: kubectl, Helm, YAML</td></tr><tr><td>Typical users</td><td>Researchers, HPC admins</td><td>Platform and DevOps engineers</td></tr><tr><td>Lifecycle phase</td><td>Training</td><td>Inference / serving</td></tr></tbody></table></div>
+<div class="box analogy">A restaurant booking system. FIFO seats parties strictly in arrival order, so a party of twelve waiting for a big table blocks couples behind them. Backfill seats the couples at small tables that will be free before the big table is. Bin-packing puts parties at the fewest tables possible, keeping a large table open.</div>
+
+<h2><span class="n">✦</span>Key terms: flip the cards</h2>
+<div class="terms"><button type="button" class="term"><span class="in"><span class="fr"><b>Gang scheduling</b><small>strategy · tap to flip</small></span><span class="bk">Start a multi-part job only when all its resources are available together.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Backfill</b><small>strategy · tap to flip</small></span><span class="bk">Run small jobs in idle gaps without delaying jobs ahead in the queue.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Bin-packing</b><small>strategy · tap to flip</small></span><span class="bk">Place jobs on as few nodes as possible to cut network traffic and keep nodes free.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>GPU efficiency</b><small>metric · tap to flip</small></span><span class="bk">Active GPU time ÷ total available GPU time.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Preemption</b><small>feature · tap to flip</small></span><span class="bk">Pausing a lower-priority job to run a higher-priority one.</span></span></button></div>
+<div class="box lens"><b class="l">What the exam looks for</b><ul><li>Know FIFO, gang, bin-packing, multi-queue and backfill, and what each fixes.</li><li>GPU efficiency = used GPU time ÷ available GPU time.</li><li>Slurm for training batch jobs; Kubernetes for inference services.</li></ul></div>
+<div class="box trap"><b class="l">Common traps</b><ul><li>Gang scheduling can make big jobs wait longer; it prevents partial starts, not waiting.</li><li>Backfill must not delay the reserved large job.</li></ul></div>
+<h2><span class="n">?</span>Quick quiz</h2>
+<div class="quiz"><div class="q" data-a="1"><p class="qq">1. Which strategy prevents a distributed training job from starting with only some of its GPUs?</p><button type="button" class="opt">A. FIFO</button><button type="button" class="opt">B. Gang scheduling</button><button type="button" class="opt">C. Round robin DNS</button><button type="button" class="opt">D. Bin-packing</button><p class="why"><b>Why:</b> Gang scheduling starts all parts together or not at all.</p></div><div class="q" data-a="2"><p class="qq">2. 100 GPUs for 100 hours; idle total 2,000 GPU-hours. Efficiency?</p><button type="button" class="opt">A. 20%</button><button type="button" class="opt">B. 50%</button><button type="button" class="opt">C. 80%</button><button type="button" class="opt">D. 98%</button><p class="why"><b>Why:</b> (10,000 - 2,000) / 10,000 = 80%.</p></div><div class="q" data-a="0"><p class="qq">3. Which strategy fills idle gaps with small jobs without delaying earlier jobs?</p><button type="button" class="opt">A. Backfill</button><button type="button" class="opt">B. FIFO</button><button type="button" class="opt">C. Gang</button><button type="button" class="opt">D. Static partitioning</button><p class="why"><b>Why:</b> Backfill uses gaps while respecting reservations.</p></div><div class="q" data-a="1"><p class="qq">4. Long-running multi-node training jobs with priority queues best fit:</p><button type="button" class="opt">A. Kubernetes Deployments</button><button type="button" class="opt">B. Slurm</button><button type="button" class="opt">C. DNS</button><button type="button" class="opt">D. A BMC</button><p class="why"><b>Why:</b> Slurm is the batch job scheduler for training.</p></div></div>
+<p class="score" id="score">Score: 0 / 4</p>
+<div class="box src"><b class="l">Original reading</b><a href="https://www.samsungsds.com/en/techreport/job-scheduling.html" target="_blank" rel="noopener">Let’s Explore the Importance of Job Scheduling in a Cloud Environment, Changju Lee (Samsung SDS) ↗</a><p style="margin:8px 0 0;font-size:14.5px;color:var(--mut)">This lesson explains the reading in plain language and adds the exam context around it. Read the original too: it is short, and seeing the vendor wording helps on exam day.</p></div>
+<div class="end"><button type="button" class="done-btn" id="done">Mark lesson complete</button><a href="index.html">All lessons →</a></div>
+<nav class="pager"><a class="prev" href="kubernetes.html"><small>← Lesson 25</small>Kubernetes for AI clusters</a><a class="next" href="slurm.html"><small>Lesson 27 →</small>Slurm: the HPC workload manager</a></nav>
+<p class="footer">Unofficial study course by Shivam Kumar. Not affiliated with or endorsed by NVIDIA. Product names belong to their owners. Exam details change, so confirm them on the official certification page before you book.</p>
+</main></div>
+<a class="totop" href="#" aria-label="Back to top">↑</a>
+<script>(function(){
+// job: [firstRow, rows, startT, durT, label, cls]
+var lay={
+ fifo:{rows:8,t:'FIFO: B (8 GPUs) waits for A to finish, and C and D wait behind B. Half the node idles for 3 time units. Everything done at t=7.',j:[[0,4,0,3,'A · 4 GPUs','fb'],[0,8,3,2,'B · 8 GPUs','fm'],[0,2,5,2,'C · 2','fa'],[2,2,5,2,'D · 2','fa']],idle:[[4,4,0,3]]},
+ backfill:{rows:8,t:'Backfill: C and D slot into the idle GPUs and finish before B is due, so B still starts at t=3. Everything done at t=5.',j:[[0,4,0,3,'A · 4 GPUs','fb'],[4,2,0,2,'C · 2','fa'],[6,2,0,2,'D · 2','fa'],[0,8,3,2,'B · 8 GPUs','fm']],idle:[]},
+ pack:{rows:16,t:'Bin-packing over two nodes: A, C and D are packed onto node 1, keeping node 2 whole, so the 8-GPU job B starts immediately.',j:[[0,4,0,3,'A · 4 GPUs','fb'],[4,2,0,2,'C · 2','fa'],[6,2,0,2,'D · 2','fa'],[8,8,0,2,'B · 8 GPUs (node 2)','fm']],idle:[]}};
+var g=document.getElementById('schg'),o=document.getElementById('scho'),bs=document.querySelectorAll('.sch');
+function draw(k){var L=lay[k],R=L.rows,rh=Math.floor(200/R),U=78,X=70,h='';
+ for(var r=0;r<R;r++){h+='<rect class="bs" x="'+X+'" y="'+(8+r*rh)+'" width="'+(U*7.6)+'" height="'+(rh-2)+'" rx="2"/>';if(r%8===0)h+='<text x="6" y="'+(22+r*rh)+'" class="s">node '+(r/8+1)+'</text>';}
+ L.idle.forEach(function(i){h+='<rect class="br blink" x="'+(X+i[2]*U)+'" y="'+(8+i[0]*rh)+'" width="'+(i[3]*U-4)+'" height="'+(i[1]*rh-2)+'" rx="5"/><text x="'+(X+i[2]*U+8)+'" y="'+(8+i[0]*rh+18)+'" class="b">idle</text>';});
+ L.j.forEach(function(j){var x=X+j[2]*U,y=8+j[0]*rh;h+='<rect class="'+j[5]+'" x="'+x+'" y="'+y+'" width="'+(j[3]*U-4)+'" height="'+(j[1]*rh-2)+'" rx="5"/><text x="'+(x+8)+'" y="'+(y+16)+'" class="b" style="fill:#fff">'+j[4]+'</text>';});
+ for(var t=0;t<=7;t++)h+='<text x="'+(X+t*U)+'" y="226" class="s">t='+t+'</text>';
+ g.innerHTML=h;o.textContent=L.t;}
+bs.forEach(function(b){b.onclick=function(){bs.forEach(function(x){x.setAttribute('aria-pressed',x===b)});draw(b.dataset.s);};});draw('fifo');})();</script>
+<script src="course.js?v=2"></script>
+</body>
+</html>

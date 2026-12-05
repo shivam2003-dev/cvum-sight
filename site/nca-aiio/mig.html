@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIG and virtualising GPU infrastructure · NCA-AIIO course</title>
+<meta name="description" content="Multi-Instance GPU hardware partitioning, compared with time-slicing, vGPU and passthrough, and how to choose between them.">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="course.css?v=2">
+</head>
+<body data-slug="mig" data-total="29">
+<div class="rp"></div>
+<header class="topbar">
+<a class="logo" href="index.html"><span class="logo-mark">AI</span><span>NCA-AIIO Course<small>AI Infrastructure &amp; Operations</small></span></a>
+<nav class="topnav">
+<a href="index.html" class="s">Course home</a>
+<a class="s" href="index.html#d1">Domain 1</a><a class="s" href="index.html#d2">Domain 2</a><a class="s" href="index.html#d3">Domain 3</a>
+<a href="../posts/nca-aiio-pass-the-exam.html" class="s">Pass the exam</a>
+<span class="pill" id="pill">0 done</span>
+<button class="ib" id="theme" type="button" aria-label="Switch light or dark theme">◐</button>
+</nav>
+</header>
+<div class="wrap">
+<aside class="toc"><a class="back" href="index.html">← All lessons</a><div class="toc-title">On this page</div><nav id="tocnav"></nav>
+<div class="mini"><b>Course progress</b><div class="bar"><i id="minibar"></i></div><span class="score" id="minitxt"></span></div></aside>
+<main>
+<div class="hero"><div class="hico">⚙️</div>
+<div class="eyebrow">Domain 3 · AI Operations · 22% of the exam</div>
+<h1>MIG and virtualising GPU infrastructure</h1>
+<p>Multi-Instance GPU hardware partitioning, compared with time-slicing, vGPU and passthrough, and how to choose between them.</p>
+<div class="chips"><span class="chip">Lesson 29 of 29</span><span class="chip">~15 min read</span><span class="chip">5 quiz questions</span><span class="chip">5 key terms</span></div></div>
+<div class="box obj"><b class="l">Exam objectives this lesson covers</b><ul><li>Identify the key considerations for virtualizing accelerated infrastructure.</li><li>Articulate the key measures and criteria related to monitoring GPUs.</li></ul></div>
+
+<p>One modern data center GPU is often far more than a single inference service, notebook or small training job needs. <b>Multi-Instance GPU (MIG)</b> splits a supported GPU into up to <b>seven</b> fully isolated instances, each with its own compute cores, memory, memory bandwidth and cache. Try it:</p>
+<div class="widget"><div class="ctl"><b>Partition an 80 GB GPU:</b>
+<button type="button" class="t mg" data-p="7" aria-pressed="true">1 × 7g.80gb</button><button type="button" class="t mg" data-p="3,4" aria-pressed="false">4g.40gb + 3g.40gb</button><button type="button" class="t mg" data-p="2,2,3" aria-pressed="false">2g + 2g + 3g</button><button type="button" class="t mg" data-p="1,1,1,1,1,1,1" aria-pressed="false">7 × 1g.10gb</button></div>
+<svg viewBox="0 0 700 150" role="img" aria-label="MIG partition demo"><g id="migg"></g></svg><p class="out" id="migo"></p></div>
+<h2><span class="n">01</span>What MIG isolates</h2>
+<ul><li><b>Compute</b>: dedicated streaming multiprocessors (SMs) per instance.</li><li><b>Memory and bandwidth</b>: a fixed slice of HBM and its bandwidth, so one job cannot starve another.</li><li><b>Cache</b>: dedicated L2 cache slices.</li><li><b>Faults</b>: an error in one instance does not affect the others.</li><li><b>Media engines</b>: decoders (NVDEC, NVJPG) assigned per instance.</li></ul>
+<p>The result is <b>predictable quality of service</b>: each instance behaves like a smaller, dedicated GPU. On Hopper and Blackwell, MIG also works with confidential computing for secure multi-tenancy.</p>
+<h2><span class="n">02</span>Profiles and rules</h2>
+<p>Profiles are written <code>&lt;compute slices&gt;g.&lt;memory&gt;gb</code>. On an 80 GB A100/H100 they range from <b>1g.10gb</b> (smallest) through 2g.20gb, 3g.40gb and 4g.40gb to <b>7g.80gb</b> (the whole GPU). On an A100 40 GB the smallest is <b>1g.5gb</b>. Rules: slices cannot overlap, the total cannot exceed the GPU’s compute and memory, and some combinations leave unusable leftovers. A server with 8 GPUs can expose up to 8 × 7 = 56 instances.</p>
+<pre><code>nvidia-smi -i 0 -mig 1            <span class="c"># enable MIG mode on GPU 0</span>
+nvidia-smi mig -lgip              <span class="c"># list available GPU instance profiles</span>
+nvidia-smi mig -cgi 9,9 -C        <span class="c"># create two 3g instances + compute instances</span>
+nvidia-smi -L                     <span class="c"># list GPUs and MIG devices</span></code></pre>
+<p>MIG is a <b>data center GPU</b> feature (Ampere A100/A30, Hopper, Blackwell and later). GPUs without it, such as T4 or A10G, show MIG as N/A in nvidia-smi. On Kubernetes, the GPU Operator’s MIG manager applies layouts and the device plugin exposes slices as resources.</p>
+<h2><span class="n">03</span>The four ways to share or virtualise GPUs</h2>
+<div class="tbl"><table><thead><tr><th></th><th>Passthrough</th><th>Time-slicing</th><th>vGPU</th><th>MIG</th></tr></thead><tbody><tr><td>How</td><td>Whole physical GPU given to one VM</td><td>Workloads take turns on the whole GPU</td><td>Hypervisor + NVIDIA vGPU software share a GPU among VMs</td><td>Hardware partitions with dedicated resources</td></tr><tr><td>Isolation</td><td>Full (one tenant)</td><td>None for memory/compute; contention</td><td>Software (hypervisor-enforced)</td><td>Hardware-enforced, strong</td></tr><tr><td>Performance</td><td>Near-native</td><td>Varies; noisy neighbours</td><td>Varies with sharing</td><td>Consistent, predictable</td></tr><tr><td>Max sharing</td><td>1</td><td>Many</td><td>Many VMs per GPU (model-dependent)</td><td>Up to 7 per GPU</td></tr><tr><td>Needs</td><td>Hypervisor (e.g. VFIO)</td><td>Driver / K8s config</td><td>Licensed vGPU software + hypervisor</td><td>MIG-capable data center GPU; no hypervisor needed</td></tr><tr><td>Best for</td><td>Dedicated VM needing a full GPU</td><td>Dev, light or bursty work</td><td>VDI, virtual workstations, VM-based tenants</td><td>Inference, containers, multi-tenant with guaranteed QoS</td></tr></tbody></table></div>
+<h2><span class="n">04</span>Key considerations when virtualising accelerated infrastructure</h2>
+<ol><li><b>Isolation needs</b>: tenants from different teams or customers? Prefer MIG (hardware) or passthrough.</li><li><b>Performance predictability</b>: latency SLOs favour MIG over time-slicing.</li><li><b>Workload size</b>: large training wants whole GPUs (or many); small inference wants slices.</li><li><b>Platform</b>: VMs (vGPU, passthrough) versus containers on bare metal (MIG, time-slicing).</li><li><b>Licensing and support</b>: vGPU needs NVIDIA licences (part of NVIDIA AI Enterprise).</li><li><b>Monitoring</b>: DCGM reports per-MIG-instance metrics; make sure your dashboards do.</li><li><b>Flexibility</b>: MIG layouts can be changed (for example small slices by day for inference, a full GPU at night for training), but changing them requires the GPU to be idle.</li></ol>
+<div class="box analogy">An office floor. Time-slicing is hot-desking: everyone shares one desk in turns. vGPU is a co-working space: private desks but a shared lobby and kitchen. MIG is walled suites, each with its own door, lift and kitchen. Passthrough is renting the whole floor.</div>
+
+<h2><span class="n">✦</span>Key terms: flip the cards</h2>
+<div class="terms"><button type="button" class="term"><span class="in"><span class="fr"><b>MIG</b><small>NVIDIA · tap to flip</small></span><span class="bk">Multi-Instance GPU: hardware partitioning of one GPU into up to 7 isolated instances.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>MIG profile</b><small>MIG · tap to flip</small></span><span class="bk">Named slice size such as 1g.10gb or 3g.40gb: compute slices and memory.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>vGPU</b><small>virtualisation · tap to flip</small></span><span class="bk">NVIDIA software that shares a GPU among VMs through a hypervisor; licensed.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Time-slicing</b><small>sharing · tap to flip</small></span><span class="bk">Workloads take turns on a whole GPU without memory or compute isolation.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Passthrough</b><small>virtualisation · tap to flip</small></span><span class="bk">Assigning an entire physical GPU to one VM for near-native performance.</span></span></button></div>
+<div class="box lens"><b class="l">What the exam looks for</b><ul><li>MIG: up to 7 hardware-isolated instances with dedicated SMs, cache and memory; data center GPUs only.</li><li>Compare MIG, time-slicing, vGPU and passthrough on isolation, performance and use case.</li><li>Considerations: isolation, QoS, workload size, VMs vs containers, licensing, monitoring.</li></ul></div>
+<div class="box trap"><b class="l">Common traps</b><ul><li>MIG needs no hypervisor; vGPU does.</li><li>Time-slicing gives no memory isolation.</li><li>Consumer and some data center GPUs (T4, A10G) do not support MIG.</li></ul></div>
+<h2><span class="n">?</span>Quick quiz</h2>
+<div class="quiz"><div class="q" data-a="2"><p class="qq">1. Maximum MIG instances per supported GPU?</p><button type="button" class="opt">A. 2</button><button type="button" class="opt">B. 4</button><button type="button" class="opt">C. 7</button><button type="button" class="opt">D. 64</button><p class="why"><b>Why:</b> MIG supports up to seven instances.</p></div><div class="q" data-a="1"><p class="qq">2. Which approach gives hardware-enforced isolation of memory and compute?</p><button type="button" class="opt">A. Time-slicing</button><button type="button" class="opt">B. MIG</button><button type="button" class="opt">C. Running two processes</button><button type="button" class="opt">D. Hyper-threading</button><p class="why"><b>Why:</b> MIG partitions SMs, cache and memory in hardware.</p></div><div class="q" data-a="1"><p class="qq">3. A company needs GPU-backed virtual desktops for designers on a hypervisor. Best fit?</p><button type="button" class="opt">A. MIG on bare metal</button><button type="button" class="opt">B. NVIDIA vGPU</button><button type="button" class="opt">C. Slurm GRES</button><button type="button" class="opt">D. NCCL</button><p class="why"><b>Why:</b> vGPU is designed for VDI and VM sharing.</p></div><div class="q" data-a="1"><p class="qq">4. What is the smallest MIG profile on an 80 GB A100/H100?</p><button type="button" class="opt">A. 1g.5gb</button><button type="button" class="opt">B. 1g.10gb</button><button type="button" class="opt">C. 2g.20gb</button><button type="button" class="opt">D. 7g.80gb</button><p class="why"><b>Why:</b> 1g.10gb on 80 GB parts (1g.5gb on the 40 GB A100).</p></div><div class="q" data-a="1"><p class="qq">5. Which sharing method risks noisy-neighbour latency spikes?</p><button type="button" class="opt">A. MIG</button><button type="button" class="opt">B. Time-slicing</button><button type="button" class="opt">C. Passthrough</button><button type="button" class="opt">D. None</button><p class="why"><b>Why:</b> Time-sliced workloads compete for the same resources.</p></div></div>
+<p class="score" id="score">Score: 0 / 5</p>
+<div class="box src"><b class="l">Original reading</b><a href="https://www.nvidia.com/en-us/technologies/multi-instance-gpu/" target="_blank" rel="noopener">NVIDIA Multi-Instance GPU (MIG) ↗</a><p style="margin:8px 0 0;font-size:14.5px;color:var(--mut)">This lesson explains the reading in plain language and adds the exam context around it. Read the original too: it is short, and seeing the vendor wording helps on exam day.</p></div>
+<div class="end"><button type="button" class="done-btn" id="done">Mark lesson complete</button><a href="index.html">All lessons →</a></div>
+<nav class="pager"><a class="prev" href="gpu-utilization.html"><small>← Lesson 28</small>Why GPUs sit idle, and how to fix it</a><a class="next" href="index.html"><small>Next →</small>Course index</a></nav>
+<p class="footer">Unofficial study course by Shivam Kumar. Not affiliated with or endorsed by NVIDIA. Product names belong to their owners. Exam details change, so confirm them on the official certification page before you book.</p>
+</main></div>
+<a class="totop" href="#" aria-label="Back to top">↑</a>
+<script>(function(){var g=document.getElementById('migg'),o=document.getElementById('migo'),bs=document.querySelectorAll('.mg'),cols=['fa','fb','fm','fa','fb','fm','fa'];
+function draw(p){var parts=p.split(',').map(Number),x=20,h='';h+='<rect class="bs" x="16" y="16" width="668" height="118" rx="10"/>';
+parts.forEach(function(n,i){var w=n*94-6,mem=n===7?80:(n===1?10:(n===2?20:40));h+='<rect class="'+cols[i]+'" x="'+x+'" y="22" width="'+w+'" height="106" rx="8"/>';
+h+='<text x="'+(x+w/2)+'" y="66" text-anchor="middle" class="b" style="fill:#fff">'+n+'g.'+mem+'gb</text><text x="'+(x+w/2)+'" y="86" text-anchor="middle" class="s" style="fill:#fff">'+n+'/7 compute</text><text x="'+(x+w/2)+'" y="102" text-anchor="middle" class="s" style="fill:#fff">own memory + cache</text>';x+=n*94;});
+g.innerHTML=h;o.textContent=parts.length+' isolated instance'+(parts.length>1?'s':'')+'. Each has dedicated SMs, L2 cache and memory, so one tenant cannot slow another.';}
+bs.forEach(function(b){b.onclick=function(){bs.forEach(function(x){x.setAttribute('aria-pressed',x===b)});draw(b.dataset.p);};});draw('7');})();</script>
+<script src="course.js?v=2"></script>
+</body>
+</html>

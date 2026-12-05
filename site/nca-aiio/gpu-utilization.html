@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why GPUs sit idle, and how to fix it · NCA-AIIO course</title>
+<meta name="description" content="The common causes of low GPU utilisation, and the scheduling tricks (fractions, bin-packing, priorities, memory swap, autoscaling) that raise it.">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="course.css?v=2">
+</head>
+<body data-slug="gpu-utilization" data-total="29">
+<div class="rp"></div>
+<header class="topbar">
+<a class="logo" href="index.html"><span class="logo-mark">AI</span><span>NCA-AIIO Course<small>AI Infrastructure &amp; Operations</small></span></a>
+<nav class="topnav">
+<a href="index.html" class="s">Course home</a>
+<a class="s" href="index.html#d1">Domain 1</a><a class="s" href="index.html#d2">Domain 2</a><a class="s" href="index.html#d3">Domain 3</a>
+<a href="../posts/nca-aiio-pass-the-exam.html" class="s">Pass the exam</a>
+<span class="pill" id="pill">0 done</span>
+<button class="ib" id="theme" type="button" aria-label="Switch light or dark theme">◐</button>
+</nav>
+</header>
+<div class="wrap">
+<aside class="toc"><a class="back" href="index.html">← All lessons</a><div class="toc-title">On this page</div><nav id="tocnav"></nav>
+<div class="mini"><b>Course progress</b><div class="bar"><i id="minibar"></i></div><span class="score" id="minitxt"></span></div></aside>
+<main>
+<div class="hero"><div class="hico">⚙️</div>
+<div class="eyebrow">Domain 3 · AI Operations · 22% of the exam</div>
+<h1>Why GPUs sit idle, and how to fix it</h1>
+<p>The common causes of low GPU utilisation, and the scheduling tricks (fractions, bin-packing, priorities, memory swap, autoscaling) that raise it.</p>
+<div class="chips"><span class="chip">Lesson 28 of 29</span><span class="chip">~13 min read</span><span class="chip">4 quiz questions</span><span class="chip">5 key terms</span></div></div>
+<div class="box obj"><b class="l">Exam objectives this lesson covers</b><ul><li>Articulate the key measures and criteria related to monitoring GPUs.</li><li>Describe AI cluster orchestration and job scheduling essentials.</li><li>Identify the key considerations for virtualizing accelerated infrastructure.</li></ul></div>
+
+<p>A GPU costs the same whether it is working or idle. Studies of real clusters regularly find average utilisation far below 100%, which is money burnt and, on-prem, a cost model that stops working. Raising utilisation is one of the main jobs of AI operations.</p>
+<figure class="fig"><svg viewBox="0 0 700 290" role="img" aria-label="Fig 1. Three small inference models each holding a whole GPU (red, mostly empty) versus the same models sharing one GPU with isolated fractions, freeing the other two."><rect class="bs " x="30" y="20" width="200" height="110" rx="10"/><text x="130.0" y="80.0" text-anchor="middle" class="b ">GPU 1 (80 GB)</text><rect class="fr" x="40" y="50" width="47" height="30" rx="4"/><text x="130" y="108" text-anchor="middle" class="s">one small model · 26% used</text><rect class="bs " x="260" y="20" width="200" height="110" rx="10"/><text x="360.0" y="80.0" text-anchor="middle" class="b ">GPU 2 (80 GB)</text><rect class="fr" x="270" y="50" width="22" height="30" rx="4"/><text x="360" y="108" text-anchor="middle" class="s">one small model · 12% used</text><rect class="bs " x="490" y="20" width="200" height="110" rx="10"/><text x="590.0" y="80.0" text-anchor="middle" class="b ">GPU 3 (80 GB)</text><rect class="fr" x="500" y="50" width="14" height="30" rx="4"/><text x="590" y="108" text-anchor="middle" class="s">one small model · 8% used</text><path class="la flow " d="M 350 135 L 350 165"/><text x="350" y="158" text-anchor="middle" class="s"></text><rect class="ba " x="130" y="170" width="440" height="110" rx="10"/><text x="350.0" y="230.0" text-anchor="middle" class="b ">One GPU, shared with fractions + bin-packing</text><rect class="fb growx" x="150" y="215" width="98" height="34" rx="4" style="animation-delay:0.0s"/><rect class="fm growx" x="224" y="215" width="70" height="34" rx="4" style="animation-delay:0.3s"/><rect class="fa growx" x="278" y="215" width="56" height="34" rx="4" style="animation-delay:0.6s"/><text x="350" y="270" text-anchor="middle" class="s">two GPUs freed for other work</text></svg><figcaption>Fig 1. Three small inference models each holding a whole GPU (red, mostly empty) versus the same models sharing one GPU with isolated fractions, freeing the other two.</figcaption></figure>
+<h2><span class="n">01</span>Why GPUs end up idle</h2>
+<div class="tbl"><table><thead><tr><th>Cause</th><th>What it looks like</th></tr></thead><tbody><tr><td><b>Static allocation</b></td><td>Every model or user gets a whole GPU "to be safe", even when it needs a fraction of it</td></tr><tr><td><b>Idle reservations</b></td><td>Notebooks and dev sessions hold GPUs for hours while the person thinks or is at lunch</td></tr><tr><td><b>Data pipeline bottleneck</b></td><td>CPU data loading or slow storage cannot feed the GPU fast enough</td></tr><tr><td><b>Small batches or poor code</b></td><td>Kernels too small to fill the GPU; frequent CPU-GPU synchronisation</td></tr><tr><td><b>Communication waits</b></td><td>Multi-node jobs stall on a slow network or collective</td></tr><tr><td><b>Scheduler blind spots</b></td><td>FIFO queues blocked by big jobs; no awareness of inference vs training patterns; no sharing</td></tr><tr><td><b>Always-on replicas</b></td><td>Rarely used models kept loaded because cold starts are slow</td></tr></tbody></table></div>
+<h2><span class="n">02</span>Remedies from the Run:ai + NIM post</h2>
+<ul>
+<li><b>GPU fractions with memory isolation</b>: each workload gets a guaranteed slice of GPU memory (a hard limit, not a hope), so several models share one GPU without out-of-memory crashes.</li>
+<li><b>Bin-packing</b>: fill partly used GPUs before opening new ones.</li>
+<li><b>Dynamic fractions</b>: a <i>request</i> (guaranteed minimum) and a <i>limit</i> (burst ceiling) per workload, borrowed from the Kubernetes model, so bursty services use idle memory at peaks.</li>
+<li><b>GPU memory swap</b>: park idle models’ weights in CPU memory and swap them in on demand, avoiding slow cold starts; the post measured time-to-first-token 44-61× faster than scaling from zero.</li>
+<li><b>Inference-first priority</b>: inference gets top priority so training cannot starve it; training checkpoints and resumes when preempted.</li>
+<li><b>Autoscaling</b>, including scale-to-zero for unused models.</li>
+</ul>
+<p>The post’s benchmark on H100s: three NIM models ran on about 1.5 GPUs instead of three, keeping 91-100% of their single-GPU throughput, roughly doubling utilisation.</p>
+<h2><span class="n">03</span>Other levers</h2>
+<ul><li><b>MIG</b> for hardware-isolated slices (next lesson); <b>time-slicing</b> for light, bursty dev work.</li><li><b>Fix the input pipeline</b>: faster storage, GPUDirect Storage, local caching, more data-loader workers, GPU data prep with RAPIDS/DALI.</li><li><b>Bigger batches, mixed precision, TensorRT</b> to give each GPU more useful work.</li><li><b>Quotas and fair share</b> so idle team capacity is lent out, plus idle-job reclaim policies.</li><li><b>Measure properly</b>: track SM activity and memory bandwidth with DCGM, not just "GPU utilisation".</li></ul>
+<div class="box analogy">A car park where every visitor gets a whole floor, even for a bicycle. Painting bays (fractions), filling floors before opening new ones (bin-packing) and towing abandoned cars (reclaiming idle reservations) lets the same building serve three times the visitors.</div>
+
+<h2><span class="n">✦</span>Key terms: flip the cards</h2>
+<div class="terms"><button type="button" class="term"><span class="in"><span class="fr"><b>GPU fraction</b><small>sharing · tap to flip</small></span><span class="bk">A guaranteed, memory-isolated share of one GPU given to a workload.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Dynamic fraction</b><small>sharing · tap to flip</small></span><span class="bk">A request (minimum) plus a burst limit, so workloads can use idle GPU memory at peaks.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>GPU memory swap</b><small>technique · tap to flip</small></span><span class="bk">Moving idle model weights to CPU memory and back to avoid cold starts.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Run:ai</b><small>NVIDIA · tap to flip</small></span><span class="bk">Kubernetes-based GPU orchestration with fractions, quotas, priorities and bin-packing.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Scale-to-zero</b><small>autoscaling · tap to flip</small></span><span class="bk">Removing all replicas of an unused service, at the cost of a cold start later.</span></span></button></div>
+<div class="box lens"><b class="l">What the exam looks for</b><ul><li>Causes: static whole-GPU allocation, idle reservations, data bottlenecks, small batches, poor scheduling.</li><li>Fixes: fractions, bin-packing, MIG/time-slicing, priorities, autoscaling, better pipelines.</li><li>Measure with DCGM SM activity, not utilisation alone.</li></ul></div>
+<div class="box trap"><b class="l">Common traps</b><ul><li>Adding more GPUs does not fix a data-loading bottleneck.</li><li>Sharing without memory isolation causes out-of-memory errors and latency spikes.</li></ul></div>
+<h2><span class="n">?</span>Quick quiz</h2>
+<div class="quiz"><div class="q" data-a="1"><p class="qq">1. Training GPUs show low activity while CPUs are maxed decoding images. Fix?</p><button type="button" class="opt">A. Buy more GPUs</button><button type="button" class="opt">B. Speed up the input pipeline (more loaders, GPU data prep, faster storage)</button><button type="button" class="opt">C. Disable NCCL</button><button type="button" class="opt">D. Lower the batch size</button><p class="why"><b>Why:</b> The GPUs are starved by a CPU-side data bottleneck.</p></div><div class="q" data-a="1"><p class="qq">2. Three small inference models each hold a whole H100 at ~15% use. Best improvement?</p><button type="button" class="opt">A. Give each two GPUs</button><button type="button" class="opt">B. Share GPUs with isolated fractions or MIG</button><button type="button" class="opt">C. Turn off monitoring</button><button type="button" class="opt">D. Use FIFO</button><p class="why"><b>Why:</b> Fractional/MIG sharing consolidates small models.</p></div><div class="q" data-a="1"><p class="qq">3. What does bin-packing do for GPU utilisation?</p><button type="button" class="opt">A. Spreads jobs evenly</button><button type="button" class="opt">B. Fills partly used GPUs before using new ones</button><button type="button" class="opt">C. Deletes jobs</button><button type="button" class="opt">D. Lowers clocks</button><p class="why"><b>Why:</b> Packing keeps whole GPUs free for big jobs.</p></div><div class="q" data-a="0"><p class="qq">4. Why is memory isolation important when sharing a GPU?</p><button type="button" class="opt">A. It prevents one workload from causing OOM errors for others</button><button type="button" class="opt">B. It raises clock speed</button><button type="button" class="opt">C. It removes the need for drivers</button><button type="button" class="opt">D. It is required by Slurm</button><p class="why"><b>Why:</b> Without isolation, neighbours can exhaust shared memory.</p></div></div>
+<p class="score" id="score">Score: 0 / 4</p>
+<div class="box src"><b class="l">Original reading</b><a href="https://developer.nvidia.com/blog/maximizing-gpu-utilization-with-nvidia-runai-and-nvidia-nim/" target="_blank" rel="noopener">6 Reasons for Low GPU Utilization and How to Improve It (now: Maximizing GPU Utilization with NVIDIA Run:ai and NVIDIA NIM), NVIDIA Technical Blog ↗</a><p style="margin:8px 0 0;font-size:14.5px;color:var(--mut)">The original Run:ai article now redirects to a newer NVIDIA post about Run:ai with NIM. This lesson covers both: the classic causes of low utilisation and the remedies the newer post benchmarks.</p></div>
+<div class="end"><button type="button" class="done-btn" id="done">Mark lesson complete</button><a href="index.html">All lessons →</a></div>
+<nav class="pager"><a class="prev" href="slurm.html"><small>← Lesson 27</small>Slurm: the HPC workload manager</a><a class="next" href="mig.html"><small>Lesson 29 →</small>MIG and virtualising GPU infrastructure</a></nav>
+<p class="footer">Unofficial study course by Shivam Kumar. Not affiliated with or endorsed by NVIDIA. Product names belong to their owners. Exam details change, so confirm them on the official certification page before you book.</p>
+</main></div>
+<a class="totop" href="#" aria-label="Back to top">↑</a>
+
+<script src="course.js?v=2"></script>
+</body>
+</html>

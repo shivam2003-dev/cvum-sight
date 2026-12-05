@@ -16,6 +16,16 @@
 
 const POSTS = [
   {
+    slug: "nca-aiio-pass-the-exam",
+    title: "Pass the Exam: NCA-AIIO, NVIDIA AI Infrastructure and Operations.",
+    date: "Dec 5, 2026",
+    cat: "ml",
+    tags: ["ml", "nvidia", "certification", "nca-aiio", "ai-infrastructure"],
+    time: 20,
+    words: 3999,
+    excerpt: "How the NVIDIA NCA-AIIO exam works, a study plan, exam tactics, the ten comparisons that carry the exam and a 30-question practice test, all linked to a free 29-lesson course with a lesson for every recommended reading.",
+  },
+  {
     slug: "liquor-ladies-leverage-social-engineering",
     title: "Liquor, Ladies, Leverage: The Three Exploits No Patch Can Fix.",
     date: "Nov 10, 2026",

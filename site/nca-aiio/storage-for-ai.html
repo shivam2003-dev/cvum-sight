@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scaling storage for AI training and inference · NCA-AIIO course</title>
+<meta name="description" content="The storage hierarchy from HBM to archive, why GPUs starve without fast data, and how training and inference ask different things of storage.">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="course.css?v=1">
+</head>
+<body data-slug="storage-for-ai" data-total="29">
+<div class="rp"></div>
+<header class="top"><div class="in">
+<a class="back" href="index.html">←<span> Course index</span></a>
+<span class="brand">NCA-<em>AIIO</em> course</span>
+<span class="pill" id="pill">0 done</span>
+<button class="ib" id="theme" type="button" aria-label="Switch light or dark theme">◐</button>
+</div></header>
+<main class="wrap">
+<span class="chip d1">Domain 1 · Essential AI Knowledge · 38% of the exam</span>
+<h1>Scaling storage for AI training and inference</h1>
+<p class="sub">The storage hierarchy from HBM to archive, why GPUs starve without fast data, and how training and inference ask different things of storage.</p>
+<div class="meta"><span>Lesson 10 of 29</span><span>~12 min</span><span>4 quiz questions</span></div>
+<div class="box obj"><b class="l">Exam objectives this lesson covers</b><ul><li>Compare and contrast training and inference architecture requirements and considerations.</li><li>Identify hardware requirements for specific AI training task use cases.</li><li>Identify key components and considerations of a cluster of an accelerated infrastructure.</li></ul></div>
+
+<p>The NVIDIA post names four elements of every AI solution: the training model, the inference application, <b>data storage</b>, and accelerated compute. Its warning is that storage is usually the one people forget. A GPU that waits for data is an expensive heater, so storage design directly decides how much of your GPU spend turns into useful work.</p>
+<figure class="fig"><svg viewBox="0 0 700 310" role="img" aria-label="Fig 1. The storage hierarchy. Each tier up is faster and smaller. GPUDirect Storage lets data jump from storage straight into GPU memory without bouncing through the CPU."><rect class="ba " x="220.0" y="20" width="260" height="50" rx="10"/><text x="350.0" y="42.0" text-anchor="middle" class="b ">GPU memory (HBM)</text><text x="350.0" y="59.0" text-anchor="middle" class="s">fastest · fixed size</text><rect class="bb " x="170.0" y="78" width="360" height="50" rx="10"/><text x="350.0" y="100.0" text-anchor="middle" class="b ">Data fabric</text><text x="350.0" y="117.0" text-anchor="middle" class="s">PCIe · NICs · DPUs · NVLink</text><rect class="bs " x="120.0" y="136" width="460" height="50" rx="10"/><text x="350.0" y="158.0" text-anchor="middle" class="b ">Local NVMe</text><text x="350.0" y="175.0" text-anchor="middle" class="s">node cache</text><rect class="bm " x="70.0" y="194" width="560" height="50" rx="10"/><text x="350.0" y="216.0" text-anchor="middle" class="b ">Shared storage</text><text x="350.0" y="233.0" text-anchor="middle" class="s">parallel FS · NVMe-oF · flash</text><rect class="bx " x="20.0" y="252" width="660" height="50" rx="10"/><text x="350.0" y="274.0" text-anchor="middle" class="b ">Capacity tier</text><text x="350.0" y="291.0" text-anchor="middle" class="s">object · HDD · archive</text><text x="30" y="40" text-anchor="start" class="s">faster</text><text x="30" y="300" text-anchor="start" class="s">bigger, cheaper</text><path class="ln" d="M 40 50 L 40 280"/><path class="la flow fast" d="M 640 285 C 700 200, 700 80, 470 45"/><text x="610" y="170" text-anchor="start" class="b">GPUDirect</text><text x="610" y="186" text-anchor="start" class="s">Storage path</text></svg><figcaption>Fig 1. The storage hierarchy. Each tier up is faster and smaller. GPUDirect Storage lets data jump from storage straight into GPU memory without bouncing through the CPU.</figcaption></figure>
+<h2><span class="n">01</span>The hierarchy, tier by tier</h2>
+<ul>
+<li><b>GPU memory (HBM / vRAM).</b> The fastest place data can be, attached directly to the GPU. Its size is fixed at purchase: you cannot add more later. The post's first tip is to provision GPU memory well above today's needs, because when a working set spills out of it, performance collapses.</li>
+<li><b>The data fabric.</b> Everything between storage and GPU: the PCIe bus, NICs, DPUs and other cards in the path. It is a pass-through, so its bandwidth caps everything behind it. NVLink can let a GPU borrow a peer GPU's memory inside a node.</li>
+<li><b>Storage devices.</b> Flash (NVMe), hybrid arrays, hard disks, and storage-class memory used as a cache. Higher tiers give better performance and lower latency.</li>
+</ul>
+<h2><span class="n">02</span>What training needs from storage</h2>
+<ul>
+<li><b>High read throughput</b>, often many GB/s per node, to keep every GPU fed each epoch. Small files and random reads (images, shards) are harder than big sequential reads.</li>
+<li><b>Fast writes for checkpoints.</b> Large models save their full state regularly. The DGX SuperPOD reference architecture says checkpoint write bandwidth should be at least half the read bandwidth for LLM work, because checkpoint writes are synchronous and stall training while they run.</li>
+<li><b>A shared, parallel file system</b> so all nodes see the same data, usually over InfiniBand or RoCE.</li>
+<li><b>Caching</b>: RAM and local NVMe on each node hold hot data to cut repeat reads from shared storage.</li>
+</ul>
+<h2><span class="n">03</span>What inference needs from storage</h2>
+<ul>
+<li><b>Scale-out</b>, so capacity and performance grow together as you add nodes. The post contrasts this with scale-up, where one box gets bigger until it hits a wall.</li>
+<li><b>Seamless upgrades</b> with no downtime, because services like fraud detection or conversational AI cannot stop.</li>
+<li><b>Very low latency</b>, sometimes sub-millisecond, for real-time applications.</li>
+<li><b>Fast model loading</b>: pulling large model weights into GPU memory quickly when a replica starts or scales up.</li>
+</ul>
+<div class="tbl"><table><thead><tr><th></th><th>Training</th><th>Inference</th></tr></thead><tbody><tr><td>Main access pattern</td><td>Massive parallel reads; bursts of checkpoint writes</td><td>Model loads; small, latency-sensitive reads</td></tr><tr><td>Key metric</td><td>Aggregate throughput (GB/s)</td><td>Latency and availability</td></tr><tr><td>Growth model</td><td>Bigger datasets and checkpoints</td><td>More replicas and users: scale out</td></tr><tr><td>Typical tech</td><td>Parallel file system over InfiniBand/RoCE, local NVMe cache</td><td>Scale-out flash, NVMe-oF, object storage for model repositories</td></tr></tbody></table></div>
+<h2><span class="n">04</span>GPUDirect Storage</h2>
+<p>Normally data travels storage → CPU memory (a "bounce buffer") → GPU memory. <b>GPUDirect Storage (GDS)</b> uses DMA to move data <b>directly</b> between NVMe or NVMe over Fabrics (NVMe-oF) storage and GPU memory, skipping the CPU copy. That raises bandwidth, lowers latency and frees CPU cycles. It belongs to NVIDIA's Magnum IO family alongside GPUDirect RDMA (see <a href="network-io.html">Network IO</a>).</p>
+<h2><span class="n">05</span>Practical takeaways</h2>
+<ol>
+<li>Plan storage capacity, performance, network hardware and protocols <b>at the same time</b> as compute, not after.</li>
+<li>Size GPU memory generously; it cannot be upgraded.</li>
+<li>Match the fabric to the storage: a fast array behind a slow link is a slow array.</li>
+<li>For inference, prefer scale-out designs and non-disruptive upgrades.</li>
+</ol>
+<div class="box analogy">A professional kitchen. GPU memory is the cutting board, the fabric is the pass between storeroom and kitchen, and storage is the walk-in fridge and warehouse. The fastest chef in the world still stands idle if the runner from the fridge is slow.</div>
+
+<h2><span class="n">KEY TERMS</span>Flip the cards</h2>
+<div class="terms"><button type="button" class="term"><span class="in"><span class="fr"><b>HBM / vRAM</b><small>tier · tap to flip</small></span><span class="bk">Memory attached to the GPU; fastest tier and fixed in size after purchase.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>GPUDirect Storage</b><small>Magnum IO · tap to flip</small></span><span class="bk">Direct DMA path between NVMe/NVMe-oF storage and GPU memory, bypassing the CPU bounce buffer.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>NVMe-oF</b><small>protocol · tap to flip</small></span><span class="bk">NVMe over Fabrics: accessing remote NVMe drives across a network with near-local performance.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Parallel file system</b><small>storage · tap to flip</small></span><span class="bk">Shared storage that spreads data over many servers so many clients read at once at high aggregate bandwidth.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Scale-out</b><small>architecture · tap to flip</small></span><span class="bk">Growing capacity and performance by adding more nodes rather than enlarging one.</span></span></button></div>
+<div class="box lens"><b class="l">What the exam looks for</b><ul><li>Storage hierarchy: GPU memory, data fabric, storage devices.</li><li>Training needs throughput and checkpoint write bandwidth; inference needs low latency, scale-out and no downtime.</li><li>GPUDirect Storage bypasses the CPU to feed GPUs.</li></ul></div>
+<div class="box trap"><b class="l">Common traps</b><ul><li>GPU memory cannot be added later; under-sizing it is costly.</li><li>A fast storage array behind a slow network still delivers slow I/O.</li></ul></div>
+<h2><span class="n">CHECK YOURSELF</span>Quick quiz</h2>
+<div class="quiz"><div class="q" data-a="1"><p class="qq">1. Which tier of the AI storage hierarchy cannot be upgraded after purchase?</p><button type="button" class="opt">A. Object storage</button><button type="button" class="opt">B. GPU memory (HBM)</button><button type="button" class="opt">C. Local NVMe</button><button type="button" class="opt">D. Parallel file system</button><p class="why"><b>Why:</b> GPU memory size is fixed by the GPU model.</p></div><div class="q" data-a="1"><p class="qq">2. What does GPUDirect Storage avoid?</p><button type="button" class="opt">A. Using GPUs</button><button type="button" class="opt">B. Copying data through a CPU bounce buffer</button><button type="button" class="opt">C. Using NVMe</button><button type="button" class="opt">D. Checkpointing</button><p class="why"><b>Why:</b> GDS moves data directly between storage and GPU memory.</p></div><div class="q" data-a="0"><p class="qq">3. Inference storage should above all be:</p><button type="button" class="opt">A. Scale-out with low latency and no-downtime upgrades</button><button type="button" class="opt">B. A single tape library</button><button type="button" class="opt">C. Write-only</button><button type="button" class="opt">D. Local to the CPU only</button><p class="why"><b>Why:</b> The post stresses scale-out, seamless upgrades and real-time latency.</p></div><div class="q" data-a="1"><p class="qq">4. Why do checkpoint writes matter in training storage design?</p><button type="button" class="opt">A. They are optional and rare</button><button type="button" class="opt">B. They are synchronous and stall training while running</button><button type="button" class="opt">C. They only affect inference</button><button type="button" class="opt">D. They reduce GPU memory</button><p class="why"><b>Why:</b> Training pauses during checkpoint writes, so write bandwidth matters.</p></div></div>
+<p class="score" id="score">Score: 0 / 4</p>
+<div class="box src"><b class="l">Original reading</b><a href="https://developer.nvidia.com/blog/tips-on-scaling-storage-for-ai-training-and-inferencing/" target="_blank" rel="noopener">Tips on Scaling Storage for AI Training and Inferencing, NVIDIA Technical Blog ↗</a><p style="margin:8px 0 0;font-size:14.5px;color:var(--mut)">This lesson explains the reading in plain language and adds the exam context around it. Read the original too: it is short, and seeing the vendor wording helps on exam day.</p></div>
+<div class="end"><button type="button" class="done-btn" id="done">Mark lesson complete</button><a href="index.html">All lessons</a></div>
+<nav class="pn"><a href="gpu-operator.html"><small>← Lesson 9</small>The NVIDIA GPU Operator on Kubernetes</a><a class="nx" href="bluefield-dpu.html"><small>Lesson 11 →</small>DPUs: offloading and isolating the data center</a></nav>
+</main>
+<p class="disc">Unofficial study course by Shivam Kumar. Not affiliated with or endorsed by NVIDIA. Product names belong to their owners. Exam details change, so confirm them on the official certification page before you book.</p>
+
+<script src="course.js?v=1"></script>
+</body>
+</html>

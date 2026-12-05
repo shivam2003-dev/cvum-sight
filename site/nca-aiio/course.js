@@ -11,6 +11,15 @@
   var done=load(),total=+(document.body.dataset.total||0);
   function pill(){var p=document.getElementById('pill');if(!p)return;var n=Object.keys(done).length;p.textContent=n+' / '+total+' done';}
   pill();
+  var mb=document.getElementById('minibar'),mt=document.getElementById('minitxt');
+  if(mb){var n=Object.keys(done).length;mb.style.width=(total?n/total*100:0)+'%';if(mt)mt.textContent=n+' of '+total+' lessons';}
+  // on-this-page TOC
+  var tn=document.getElementById('tocnav');
+  if(tn){var hs=[].slice.call(document.querySelectorAll('main h2')),links=[];
+    hs.forEach(function(h,i){if(!h.id)h.id='s'+(i+1);var c=h.cloneNode(true),n=c.querySelector('.n');if(n)n.remove();
+      var a=document.createElement('a');a.href='#'+h.id;a.textContent=c.textContent.trim();tn.appendChild(a);links.push(a);});
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){var id=e.target.id;links.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+id);});}});},{rootMargin:'-15% 0px -75% 0px'});
+    hs.forEach(function(h){io.observe(h);});}
   // lesson page
   var slug=document.body.dataset.slug,db=document.getElementById('done');
   if(slug&&db){
@@ -32,13 +41,13 @@
     };});
   });
   // index page
-  document.querySelectorAll('.card[data-slug]').forEach(function(c){c.classList.toggle('is-done',!!done[c.dataset.slug]);});
+  document.querySelectorAll('a.repo-card[data-slug]').forEach(function(c){c.classList.toggle('is-done',!!done[c.dataset.slug]);});
   document.querySelectorAll('.dom[data-dom]').forEach(function(d){
-    var cards=d.querySelectorAll('.card[data-slug]'),k=0;cards.forEach(function(c){if(done[c.dataset.slug])k++;});
+    var cards=d.querySelectorAll('a.repo-card[data-slug]'),k=0;cards.forEach(function(c){if(done[c.dataset.slug])k++;});
     var b=d.querySelector('.dom-bar i');if(b)b.style.width=(cards.length?k/cards.length*100:0)+'%';
     var l=d.querySelector('.dom-p');if(l)l.textContent=k+' of '+cards.length+' lessons done';
   });
   var resume=document.getElementById('resume');
-  if(resume){var first=[].slice.call(document.querySelectorAll('.card[data-slug]')).filter(function(c){return !done[c.dataset.slug];})[0];
-    if(first&&Object.keys(done).length){resume.href=first.getAttribute('href');resume.textContent='Continue: '+first.querySelector('b').textContent+' →';}}
+  if(resume){var first=[].slice.call(document.querySelectorAll('a.repo-card[data-slug]')).filter(function(c){return !done[c.dataset.slug];})[0];
+    if(first&&Object.keys(done).length){resume.href=first.getAttribute('href');resume.textContent='Continue: '+first.querySelector('h4').textContent+' →';}}
 })();

@@ -737,8 +737,8 @@ const POSTS = [
     "cryptography",
     "learning"
   ],
-  "time": 17,
-  "words": 3301,
+  "time": 21,
+  "words": 4009,
   "excerpt": "Seven stages with exit criteria (not checkboxes), 30 curated resource sections labeled current/foundational/archival, and concrete 30-day, 90-day, and six-month study plans with hands-on projects — the course's closing chapter, on how to keep learning after it.",
   "series": "pqc",
   "seriesNum": "18"
@@ -754,8 +754,8 @@ const POSTS = [
     "cryptography",
     "case-studies"
   ],
-  "time": 14,
-  "words": 2772,
+  "time": 23,
+  "words": 4535,
   "excerpt": "Chrome's experimental-identifier retirement, why Signal's initial key agreement isn't continuous post-compromise recovery, why AWS endpoint support isn't your SDK's behavior, and five more real deployment accounts read as scoped evidence, not adoption headlines.",
   "series": "pqc",
   "seriesNum": "17"
@@ -771,8 +771,8 @@ const POSTS = [
     "cryptography",
     "migration"
   ],
-  "time": 15,
-  "words": 2960,
+  "time": 24,
+  "words": 4650,
   "excerpt": "Why 'observed mechanism' must be a separate inventory field from 'installed capability,' the X+Y>Z prioritization math, why coverage percentages need an explicit denominator, and a five-level maturity model assessed per domain, not per organization.",
   "series": "pqc",
   "seriesNum": "16"
@@ -788,8 +788,8 @@ const POSTS = [
     "cryptography",
     "openssl"
   ],
-  "time": 14,
-  "words": 2855,
+  "time": 19,
+  "words": 3675,
   "excerpt": "A checksum-pinned OpenSSL 3.5.8 build, a real disposable-key functional suite (ML-KEM, ML-DSA, SLH-DSA, hybrid TLS, ML-DSA certificates) with paired positive and negative checks for every algorithm, a container recipe, and CI failure triage by layer.",
   "series": "pqc",
   "seriesNum": "15"
@@ -805,8 +805,8 @@ const POSTS = [
     "cryptography",
     "performance"
   ],
-  "time": 14,
-  "words": 2883,
+  "time": 18,
+  "words": 3497,
   "excerpt": "A real OpenSSL 3.5.8 benchmark on Apple M4 Pro (ML-KEM-768, ML-DSA-65, SLH-DSA-128s/f) with actual measured ops/second, why you can't multiply that into a service-capacity promise, and the benchmark protocol built to prevent the comparisons that mislead.",
   "series": "pqc",
   "seriesNum": "14"
@@ -822,8 +822,8 @@ const POSTS = [
     "cryptography",
     "side-channels"
   ],
-  "time": 16,
-  "words": 3123,
+  "time": 20,
+  "words": 3863,
   "excerpt": "KyberSlash's real division-timing leak, why logging the internal KEM validity flag breaks implicit rejection, dead-store elimination silently removing zeroization, and reading mlkem-native's formal-verification proof scope instead of its headline.",
   "series": "pqc",
   "seriesNum": "13"
@@ -839,8 +839,8 @@ const POSTS = [
     "cryptography",
     "pki"
   ],
-  "time": 15,
-  "words": 2941,
+  "time": 21,
+  "words": 4083,
   "excerpt": "Subject-key and issuer-signature algorithms migrate independently per certificate, RFC 9881's exact OIDs and byte counts, why a valid ML-DSA signature on the wrong hostname still fails auth, and a reproducible local ML-DSA CA lab with verified hostname rejection.",
   "series": "pqc",
   "seriesNum": "12"
@@ -856,8 +856,8 @@ const POSTS = [
     "cryptography",
     "tls"
   ],
-  "time": 14,
-  "words": 2745,
+  "time": 19,
+  "words": 3796,
   "excerpt": "RFC 10024's three ML-KEM hybrid groups have different component orderings (ML-KEM first vs. ECDHE first), a hybrid group protects key establishment only, and a reproducible local OpenSSL lab confirms real negotiation plus a verified incompatible-group rejection.",
   "series": "pqc",
   "seriesNum": "11"
@@ -873,8 +873,8 @@ const POSTS = [
     "cryptography",
     "falcon"
   ],
-  "time": 15,
-  "words": 2919,
+  "time": 18,
+  "words": 3509,
   "excerpt": "Falcon's trapdoor sampling and why it needs exact-distribution Fourier sampling, HQC vs. Classic McEliece as two different code-based tradeoffs, why 'not selected' isn't a cryptanalytic verdict, and why two algorithm names in a config isn't a reviewed hybrid.",
   "series": "pqc",
   "seriesNum": "10"
@@ -890,8 +890,8 @@ const POSTS = [
     "cryptography",
     "slh-dsa"
   ],
-  "time": 15,
-  "words": 2976,
+  "time": 19,
+  "words": 3692,
   "excerpt": "Lamport one-time signatures to Winternitz chains to Merkle trees to FORS to the SLH-DSA hypertree, deriving the exact 7,856-byte signature-size formula by hand, plus a reproducible OpenSSL lab verifying two parameter sets against it on real hardware.",
   "series": "pqc",
   "seriesNum": "9"
@@ -907,8 +907,8 @@ const POSTS = [
     "cryptography",
     "ml-dsa"
   ],
-  "time": 15,
-  "words": 2964,
+  "time": 21,
+  "words": 4179,
   "excerpt": "Fiat-Shamir with aborts, why rejected signing candidates are normal (not errors), hedged vs. deterministic signing, and a reproducible OpenSSL lab that verifies tamper rejection, wrong-context rejection, and deterministic repeatability with real results.",
   "series": "pqc",
   "seriesNum": "8"
@@ -924,8 +924,8 @@ const POSTS = [
     "cryptography",
     "ml-kem"
   ],
-  "time": 14,
-  "words": 2870,
+  "time": 21,
+  "words": 4022,
   "excerpt": "K-PKE internals, the Fujisaki-Okamoto-style transform that makes it chosen-ciphertext-secure, why implicit rejection means 'decapsulation returned output' isn't 'the exchange succeeded,' and a reproducible OpenSSL lab whose actual pass/fail results are reported.",
   "series": "pqc",
   "seriesNum": "7"
@@ -941,8 +941,8 @@ const POSTS = [
     "cryptography",
     "lattices"
   ],
-  "time": 16,
-  "words": 3163,
+  "time": 18,
+  "words": 3485,
   "excerpt": "A fully worked noisy-linear-system encryption example with real numbers (q=97), why LWE and Module-SIS play different roles despite shared machinery, and a reproducible negacyclic NTT-style transform in Python that checks against Part 4's polynomial example.",
   "series": "pqc",
   "seriesNum": "6"
@@ -958,8 +958,8 @@ const POSTS = [
     "cryptography",
     "lattices"
   ],
-  "time": 17,
-  "words": 3403,
+  "time": 21,
+  "words": 4003,
   "excerpt": "Lattices, codes, hash-based, multivariate, MPC-in-the-head, and isogenies compared by assumption and object size, plus why the SIDH/SIKE break isn't a theorem about isogenies in general, and why two ML-KEM libraries aren't mathematical diversity.",
   "series": "pqc",
   "seriesNum": "5"
@@ -975,8 +975,8 @@ const POSTS = [
     "cryptography",
     "mathematics"
   ],
-  "time": 18,
-  "words": 3564,
+  "time": 20,
+  "words": 3812,
   "excerpt": "Modular arithmetic, LWE's t=As+e in one worked example, norms, negacyclic polynomial rings, coding theory, negligible probability, and IND-CPA/IND-CCA/EUF-CMA explained as three different attacker powers—with reproducible Python checks for every example.",
   "series": "pqc",
   "seriesNum": "4"
@@ -992,8 +992,8 @@ const POSTS = [
     "cryptography",
     "quantum-computing"
   ],
-  "time": 20,
-  "words": 4011,
+  "time": 29,
+  "words": 5694,
   "excerpt": "Shor changes factoring's difficulty class; Grover only halves symmetric exponents. Resource-estimate papers, the algorithm/implementation/adversary distinction, and a worked S+M>Q migration scenario, without confusing math that exists with a machine that doesn't yet.",
   "series": "pqc",
   "seriesNum": "3"
@@ -1009,8 +1009,8 @@ const POSTS = [
     "cryptography",
     "tls"
   ],
-  "time": 19,
-  "words": 3821,
+  "time": 23,
+  "words": 4548,
   "excerpt": "Hashes, MACs, AEAD, key derivation, public/private keys, Diffie-Hellman, signatures, and X.509 trust as narrow contracts, not vibes—with a reproducible OpenSSL lab proving a tampered message actually gets rejected.",
   "series": "pqc",
   "seriesNum": "2"
@@ -1026,8 +1026,8 @@ const POSTS = [
     "cryptography",
     "nist"
   ],
-  "time": 19,
-  "words": 3797,
+  "time": 26,
+  "words": 5078,
   "excerpt": "Why PQC migration urgency doesn't require a working quantum computer yet (harvest-now-decrypt-later), what NIST has actually finalized (FIPS 203/204/205) vs. what's still draft, and the four separate questions hiding inside 'is this quantum-safe.'",
   "series": "pqc",
   "seriesNum": "1"

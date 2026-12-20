@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text extraction and base filtering · LLM training notes</title>
+<meta name="description" content="Why FineWeb extracts text from raw WARC pages with trafilatura instead of using ready-made WET files, and how URL, language and Gopher-style quality filters shrink the web to 36 trillion tokens.">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/revision-notes/llm-training/course.css?v=1">
+</head>
+<body data-slug="fineweb-extraction-filtering" data-total="27">
+<div class="rp"></div><header class="topbar"><a class="logo" href="/revision-notes/llm-training/index.html"><span class="logo-mark">LLM</span><span>Building LLMs: Data, Training and Scale<small>Study course and revision notes</small></span></a>
+<nav class="topnav"><a class="s" href="/revision-notes.html">All revision notes</a><a href="/revision-notes/llm-training/index.html">Course home</a><a class="s" href="/revision-notes/llm-training/revision.html">Revision sheet</a><span class="pill" id="pill">0 done</span><button class="ib" id="theme" type="button" aria-label="Switch light or dark theme">◐</button></nav></header><div class="wrap"><aside class="toc"><a class="back" href="/revision-notes/llm-training/index.html">← All lessons</a><div class="toc-title">On this page</div><nav id="tocnav"></nav><div class="mini"><b>Course progress</b><div class="bar"><i id="minibar"></i></div><span class="score" id="minitxt"></span></div></aside>
+<main><div class="hero"><div class="hico">🧹</div><div class="eyebrow">Part 1 · Data: the FineWeb recipe</div><h1>Text extraction and base filtering</h1><p>Why FineWeb extracts text from raw WARC pages with trafilatura instead of using ready-made WET files, and how URL, language and Gopher-style quality filters shrink the web to 36 trillion tokens.</p>
+<div class="chips"><span class="chip">Lesson 2 of 27</span><span class="chip">~10 min</span><span class="chip">5 quiz questions</span><span class="chip">FineWeb: Text extraction and Base filtering</span></div></div>
+<div class="box obj"><b class="l">You will be able to</b><ul><li>Explain the difference between WARC and WET files and why extraction choice changes data quality</li><li>List the three base filtering steps and what each one removes</li><li>Interpret the 2019-18 experiment and say when the cheaper WET shortcut is reasonable</li></ul></div>
+
+<p>Lesson 1 gave us a way to judge a data step: train two small models and compare. Now we use it. The first two decisions in the FineWeb recipe are how to get text out of crawled web pages and how to apply a first round of cheap filters. Neither step is glamorous, but together they decide how much of the raw crawl even gets a chance to teach a model.</p>
+
+<p>The headline result is a little counterintuitive. The text extraction that produced the <i>smaller</i> dataset made a <i>better</i> model. Keep that in mind: more tokens is not the goal, better tokens is.</p>
+
+<h2><span class="n">01</span>Starting point: getting text out of a web page</h2>
+
+<p>CommonCrawl publishes every crawl in two main formats.</p>
+
+<div class="tbl"><table><thead><tr><th>Format</th><th>What it contains</th><th>Who does the text extraction</th></tr></thead><tbody><tr><td>WARC (Web ARChive)</td><td>The raw crawl record: full page HTML plus request metadata</td><td>You do, with an extraction library of your choice</td></tr><tr><td>WET (WARC Encapsulated Text)</td><td>A text-only version of each page</td><td>CommonCrawl already did it, with its default extractor</td></tr></tbody></table></div>
+
+<p>Many public datasets begin from WET because it is simple: the text is already there, and no HTML parsing is needed. It also saves a lot of compute, since extraction is one of the most expensive stages of the whole pipeline.</p>
+
+<p>The FineWeb team suspected that WET was not ideal for pretraining. Their guess was that the default extractor keeps too much boilerplate: navigation menus, footers, cookie notices, lists of links and similar page furniture. That kind of text is not useful for learning language and may waste training budget.</p>
+
+<p>So they extracted text from the WARC files with <b>trafilatura</b>, an open-source library built to pull the main content out of web pages. They picked it after visually comparing several extraction libraries, and a benchmark comparing extractors is linked from the source. They used its default options with the precision-favouring setting turned on, which makes the extractor prefer cutting uncertain text over keeping it.</p>
+
+<h2><span class="n">02</span>The extraction experiment</h2>
+
+<p>An assumption like "WET keeps too much junk" needs a test. The team used one crawl, the 2019-18 dump, and processed it two ways: once starting from WET files, and once starting from WARC files with trafilatura. Both versions then went through the same later steps (base filtering and MinHash deduplication, both described in these lessons). They trained one model on each and compared scores.</p>
+
+<figure class="fig"><svg viewBox="0 0 700 250" role="img" aria-label="The 2019-18 extraction test: WET versus trafilatura on WARC"><rect class="bs " x="10" y="95" width="130" height="60" rx="9"/><text x="75.0" y="122.0" text-anchor="middle" class="b">Crawled page</text><text x="75.0" y="139.0" text-anchor="middle" class="s">full HTML</text><path class="ls " d="M 140 115 L 215 60"/><path class="ls " d="M 140 135 L 215 190"/><rect class="br " x="215" y="30" width="200" height="60" rx="9"/><text x="315.0" y="57.0" text-anchor="middle" class="b">WET files</text><text x="315.0" y="74.0" text-anchor="middle" class="s">CommonCrawl default text</text><rect class="ba " x="215" y="160" width="200" height="60" rx="9"/><text x="315.0" y="187.0" text-anchor="middle" class="b">WARC + trafilatura</text><text x="315.0" y="204.0" text-anchor="middle" class="s">your own extraction</text><path class="la flow" d="M 415 60 L 480 100"/><path class="la flow" d="M 415 190 L 480 150"/><rect class="bb " x="480" y="95" width="210" height="60" rx="9"/><text x="585.0" y="122.0" text-anchor="middle" class="b">Same filter + dedup</text><text x="585.0" y="139.0" text-anchor="middle" class="s">then train two models</text><text x="315" y="20" text-anchor="middle" class="h">254B tokens, more boilerplate</text><text x="315" y="245" text-anchor="middle" class="h">~200B tokens, cleaner text</text></svg><figcaption>The 2019-18 extraction test: WET versus trafilatura on WARC</figcaption></figure>
+
+<div class="stats"><div class="stat"><b>~254B</b><span>tokens from WET-based data</span></div><div class="stat"><b>~200B</b><span>tokens from trafilatura on WARC</span></div><div class="stat"><b>+25%</b><span>more tokens in the WET version</span></div></div>
+
+<p>The WET version ended up about 25% larger, at roughly 254 billion tokens, against about 200 billion for the trafilatura version. Despite having more text, the WET-trained model scored clearly worse. Looking at samples confirmed why: a lot of the extra tokens were page boilerplate that adds volume but little learning signal.</p>
+
+<p>The lesson is a recurring one in data work. Size and quality can pull in opposite directions, and a bigger dataset is not a better dataset. If you measure only token counts you would have chosen the wrong extractor.</p>
+
+<div class="box lens"><b class="l">When is the shortcut fine?</b><p>The source is careful to add a practical note. Text extraction is among the most costly steps of the whole pipeline, so for a team with a smaller budget, starting from the ready-made WET files can be a reasonable trade-off. You pay in data quality, but you save a large amount of compute. Choose it knowingly, not by accident.</p></div>
+
+<p>It is easy to overlook extraction because it feels like plumbing. But every later stage works on whatever text this step hands over. If a navigation menu is included in the text, the language filter sees it, the quality heuristics count its words, and the model eventually trains on it. A fix applied at the start of the pipeline benefits every step after it.</p>
+
+<p>An extractor faces a hard problem. A web page mixes the real article with headers, sidebars, comment sections, related links and advertising, all in one block of HTML. The extractor has to guess which parts are the main content. Aggressive extraction risks cutting real content. Lenient extraction keeps junk. Setting trafilatura to favour precision tells it to cut when in doubt, which fits a pretraining goal where a little lost text matters less than a lot of noise kept.</p>
+
+<p>Visual inspection plays a role here as well. The team used it as a sanity check: read samples from each extractor and look for menu text and link lists. But inspection alone was not trusted for the final call. The model comparison on the 2019-18 dump was the real test, in line with the evidence-first approach from lesson 1.</p>
+
+<h2><span class="n">03</span>Base filtering: what it is for</h2>
+
+<p>After extraction you have plain text, but plenty of it is still unwanted. Filtering means removing some part of the data: whole documents, individual lines, or even single words, because keeping it lowers model performance. In this "eval-driven" approach, a document is "low quality" if removing it makes the benchmark scores go up, not because someone declared it ugly.</p>
+
+<p>For the base filtering stage, FineWeb borrowed part of the setup from <b>RefinedWeb</b>, an earlier web dataset. It uses three steps in order, shown below.</p>
+
+<figure class="fig"><svg viewBox="0 0 700 280" role="img" aria-label="FineWeb base filtering, applied dump by dump"><rect class="bs " x="40" y="10" width="620" height="44" rx="9"/><text x="350.0" y="29.0" text-anchor="middle" class="b">Extracted text from one crawl</text><text x="350.0" y="46.0" text-anchor="middle" class="s">all languages, all kinds of pages</text><path class="la flow" d="M 350 54 L 350 74"/><rect class="bb " x="80" y="74" width="540" height="44" rx="9"/><text x="350.0" y="93.0" text-anchor="middle" class="b">1. URL blocklist</text><text x="350.0" y="110.0" text-anchor="middle" class="s">drop adult content domains</text><path class="la flow" d="M 350 118 L 350 138"/><rect class="bb " x="110" y="138" width="480" height="44" rx="9"/><text x="350.0" y="157.0" text-anchor="middle" class="b">2. fastText language ID</text><text x="350.0" y="174.0" text-anchor="middle" class="s">keep English, score at least 0.65</text><path class="la flow" d="M 350 182 L 350 202"/><rect class="bb " x="140" y="202" width="420" height="44" rx="9"/><text x="350.0" y="221.0" text-anchor="middle" class="b">3. MassiveText quality + repetition</text><text x="350.0" y="238.0" text-anchor="middle" class="s">default thresholds</text><text x="350" y="270" text-anchor="middle" class="h">Applied to all 96 dumps: about 36 trillion tokens survive</text></svg><figcaption>FineWeb base filtering, applied dump by dump</figcaption></figure>
+
+<p><b>Step 1: URL filtering</b></p>
+
+<p>The first filter works on the address of the page, before looking at the text. A blocklist of domains is used to remove adult content. This is cheap, since you do not need to read the document at all, and it removes a category of content that is unwanted in most general-purpose models.</p>
+
+<p>The key idea is that URL filtering is a coarse filter. It will never catch everything and it may occasionally drop a harmless page, but it is fast and removes a large, well-defined slice of the web.</p>
+
+<p><b>Step 2: language filtering with fastText</b></p>
+
+<p>CommonCrawl contains pages in every language. FineWeb is an English dataset, so the next step identifies each document's language and keeps English only. The tool is a <b>fastText</b> language classifier. It assigns each document a language label with a confidence score, and FineWeb keeps documents that are classified as English with a score of at least <b>0.65</b>.</p>
+
+<p>That threshold is a trade-off you can reason about. A higher cut keeps only documents the classifier is very sure about, giving cleaner English but losing borderline pages such as short texts, code mixed with prose or informal writing. A lower cut keeps more but lets other languages and noise through. The team went with 0.65 as the working setting.</p>
+
+<p>The source does not claim this is the best possible English filter. For this dataset the point is simply to get an English-only pool.</p>
+
+<p><b>Step 3: quality and repetition filters from MassiveText</b></p>
+
+<p>The third step applies a set of hand-written heuristics originally used for the MassiveText dataset in the Gopher project, using the <b>default thresholds</b>. The idea is that bad documents are often recognizable by simple measurements, without needing any model.</p>
+
+<p>The filters fall into two groups.</p>
+
+<ul>
+<li><b>Quality filters</b> look at the shape of the text. Typical measurements include document length in words, average word length, the share of symbols or non-alphabetic characters, how many lines look like bullet lists or end in ellipses, and whether common stop words appear at all. Text that fails these checks tends to be lists of keywords, tables, code dumps or machine-generated junk.</li>
+<li><b>Repetition filters</b> catch documents with many repeated lines, paragraphs or word sequences. A page that repeats the same sentence a hundred times is not good training text. This is also why FineWeb's separate deduplication step does not need to worry about repetition inside a single document: the repetition filter already handles it.</li>
+</ul>
+
+<p>The source does not list individual thresholds because the team just used the published defaults. The exact values are available in the datatrove configuration. Notice the practical advantage of heuristics like these: they are simple, fast to run on thousands of cores and easy to explain, which is the style of filter you want in a first pass.</p>
+
+<h2><span class="n">04</span>The result of base filtering</h2>
+
+<p>The base filters are applied to each text-extracted dump separately, one dump after another. There are currently 96 of them. After all three steps, the data totals roughly <b>36 trillion tokens</b> (counted with the GPT2 tokenizer).</p>
+
+<div class="stats"><div class="stat"><b>96</b><span>dumps filtered</span></div><div class="stat"><b>36T</b><span>tokens after base filtering</span></div><div class="stat"><b>0.65</b><span>minimum English fastText score</span></div></div>
+
+<p>That is still far from the final size. The next lesson deduplicates this pool, and the surprising outcome there brings it down to about 20 trillion tokens. Lesson 4 then adds extra filters designed for FineWeb itself, ending at the 15 trillion token release.</p>
+
+<h2><span class="n">05</span>Practical guidance for your own pipeline</h2>
+
+<ol>
+<li>Decide between WARC and WET based on budget. If you can afford it, extract from WARC with a good library and compare against WET on a single dump before committing.</li>
+<li>Run the cheapest filters first, in the order URL, language, heuristics.</li>
+<li>Keep the heuristic thresholds at published defaults unless an ablation tells you otherwise; tuning dozens of thresholds without evidence is a good way to fit noise.</li>
+<li>Remember that all counts depend on the tokenizer. FineWeb's 36 trillion figure is measured with the GPT2 tokenizer, so compare numbers only within the same tokenizer.</li>
+<li>Inspect samples of what each step removes, not just what survives. Mistakes in filters are easiest to spot in the discarded pile.</li>
+</ol>
+
+<p>Notice the pattern: the cheap, general steps run first and the expensive, specific steps run later. URL filtering looks only at the address. Language ID looks at the text with a small fast model. The heuristics compute simple statistics. Each step reduces the data that later, more costly steps need to process. When you design your own pipeline, order stages by cost per document so that expensive work happens on less data.</p>
+
+<p>It is also worth noticing what this lesson does <i>not</i> do. It does not try to decide whether a document is educational, correct or useful. It only removes obviously unwanted content. Judging usefulness is a harder problem, and the final part of the FineWeb story takes it on with learned quality classifiers.</p>
+
+<div class="box lens"><b class="l">Evidence over intuition</b><p>The extraction result is a small example of the method from lesson 1. The team had a hypothesis (WET contains too much boilerplate), tested it with two otherwise identical training runs and found it was right. Many other steps in the series test intuitions that turn out to be wrong, so always measure.</p></div>
+
+<h2><span class="n">✦</span>Key terms: flip the cards</h2><div class="terms"><button type="button" class="term"><span class="in"><span class="fr"><b>WARC</b><small>Format · tap to flip</small></span><span class="bk">The raw CommonCrawl record: full page HTML and request metadata, giving you control over text extraction.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>WET</b><small>Format · tap to flip</small></span><span class="bk">CommonCrawl's ready-made text-only version of each page, produced with its default extractor.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>trafilatura</b><small>Tooling · tap to flip</small></span><span class="bk">An open-source library that extracts main page content, used by FineWeb on WARC files.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>Boilerplate</b><small>Data quality · tap to flip</small></span><span class="bk">Repeated page furniture such as menus, footers and navigation links that adds tokens but little learning value.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>fastText language ID</b><small>Filter · tap to flip</small></span><span class="bk">A fast classifier that labels each document's language; FineWeb keeps English at score 0.65 or higher.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>MassiveText filters</b><small>Filter · tap to flip</small></span><span class="bk">Rule-based quality and repetition checks borrowed from the Gopher project, used with default thresholds.</span></span></button><button type="button" class="term"><span class="in"><span class="fr"><b>RefinedWeb</b><small>Dataset · tap to flip</small></span><span class="bk">An earlier web dataset whose base filtering and MinHash approach FineWeb builds on.</span></span></button></div>
+<div class="box lens"><b class="l">Remember this</b><ul><li>WARC is raw and flexible; WET is convenient but its extraction keeps more boilerplate.</li><li>On the 2019-18 dump, WET gave about 254B tokens and trafilatura about 200B, yet trafilatura trained the better model.</li><li>Base filtering has three steps: URL blocklist, fastText English at 0.65 or above, MassiveText quality and repetition rules.</li><li>After base filtering of 96 dumps, about 36T tokens remain.</li><li>Extraction is among the costliest steps, so WET can be a sensible budget shortcut.</li></ul></div>
+<div class="box trap"><b class="l">Common traps</b><ul><li>Choosing the larger dataset because it has more tokens: the larger WET version was the worse one.</li><li>Assuming the default CommonCrawl text extraction is good enough for pretraining without testing it.</li><li>Running expensive steps early; cheap filters should shrink the data first.</li><li>Treating base filtering as quality scoring: it only removes clearly unwanted content, not a judgment of usefulness.</li></ul></div>
+<h2><span class="n">?</span>Quick quiz</h2><div class="quiz"><div class="q" data-a="1"><p class="qq">1. What was the main finding of the WET versus trafilatura experiment on dump 2019-18?</p><button type="button" class="opt">A. WET gave a smaller but cleaner dataset</button><button type="button" class="opt">B. The larger WET dataset trained a worse model than the smaller trafilatura one</button><button type="button" class="opt">C. Both produced identical scores</button><button type="button" class="opt">D. trafilatura data was larger and better</button><p class="why"><b>Why:</b> WET produced about 254B tokens but much of the extra was boilerplate, so the roughly 200B trafilatura data won.</p></div><div class="q" data-a="2"><p class="qq">2. Which statement correctly describes WARC versus WET?</p><button type="button" class="opt">A. WET holds raw HTML and WARC holds extracted text</button><button type="button" class="opt">B. Both contain identical content</button><button type="button" class="opt">C. WARC holds the full raw page and request data, while WET is a text-only version</button><button type="button" class="opt">D. WET is only used for non-English pages</button><p class="why"><b>Why:</b> WARC is the raw crawl record, WET is the pre-extracted text version.</p></div><div class="q" data-a="1"><p class="qq">3. What is the order of FineWeb base filtering?</p><button type="button" class="opt">A. MassiveText rules, language ID, URL blocklist</button><button type="button" class="opt">B. URL blocklist, fastText English at 0.65, MassiveText quality and repetition</button><button type="button" class="opt">C. Language ID, dedup, URL blocklist</button><button type="button" class="opt">D. Dedup, language ID, MassiveText rules</button><p class="why"><b>Why:</b> The blocklist, language classifier and then heuristic quality filters are applied in that order.</p></div><div class="q" data-a="1"><p class="qq">4. When might a team reasonably start from WET files anyway?</p><button type="button" class="opt">A. Never, because they are always worse</button><button type="button" class="opt">B. When they have a low compute budget and accept lower quality</button><button type="button" class="opt">C. When they need maximum quality</button><button type="button" class="opt">D. When the source language is not English</button><p class="why"><b>Why:</b> Extraction is costly, so WET is a reasonable trade-off for lower-budget teams.</p></div><div class="q" data-a="2"><p class="qq">5. About how many tokens remain after base filtering all 96 dumps?</p><button type="button" class="opt">A. About 1.3 trillion</button><button type="button" class="opt">B. About 15 trillion</button><button type="button" class="opt">C. About 36 trillion</button><button type="button" class="opt">D. About 200 billion</button><p class="why"><b>Why:</b> Base filtering leaves roughly 36 trillion tokens before deduplication.</p></div></div><p class="score" id="score">Score: 0 / 5</p>
+<div class="box src"><b class="l">Read the original</b><a href="https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1" target="_blank" rel="noopener">FineWeb: decanting the web for the finest text data at scale ↗</a><a href="https://github.com/huggingface/datatrove" target="_blank" rel="noopener">datatrove repository ↗</a><a href="https://github.com/adbar/trafilatura" target="_blank" rel="noopener">trafilatura ↗</a><a href="https://commoncrawl.org" target="_blank" rel="noopener">Common Crawl ↗</a></div>
+<div class="end"><button type="button" class="done-btn" id="done">Mark lesson complete</button><a href="/revision-notes/llm-training/index.html">All lessons →</a></div>
+<nav class="pager"><a class="prev" href="/revision-notes/llm-training/llm-data-foundations.html"><small>← Lesson 1</small>Web data, processing at scale and how to judge data quality</a><a class="next" href="/revision-notes/llm-training/fineweb-dedup.html"><small>Lesson 3 →</small>Deduplication: MinHash and the surprising results</a></nav><p class="footer">Unofficial study notes by Shivam Kumar, written in my own words from three Hugging Face open resources: "FineWeb: decanting the web for the finest text data at scale" (HuggingFaceFW), "The Ultra-Scale Playbook" (nanotron) and "The Smol Training Playbook" (HuggingFaceTB). Not affiliated with or endorsed by Hugging Face. Numbers and recommendations date from those publications, so confirm against the originals.</p></main></div>
+<a class="totop" href="#" aria-label="Back to top">↑</a>
+<script src="/revision-notes/llm-training/course.js?v=1"></script>
+</body>
+</html>

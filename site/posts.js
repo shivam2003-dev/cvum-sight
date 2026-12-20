@@ -16,6 +16,36 @@
 
 const POSTS = [
   {
+    slug: "m-trends-2026-edge-saas-persistence",
+    title: "Where Attackers Hide: Edge Devices, SaaS Tokens and Multi-Year Intrusions.",
+    date: "Dec 20, 2026",
+    cat: "security",
+    tags: ["security", "m-trends", "edge-devices", "saas-security", "threat-hunting", "espionage"],
+    time: 35,
+    words: 6902,
+    excerpt: "Part 3 of a plain-language reading of Mandiant M-Trends 2026: why attackers live on edge devices that run no EDR, how one stolen SaaS token becomes many breaches, and why logs kept for 90 days cannot explain a 393-day intrusion.",
+  },
+  {
+    slug: "m-trends-2026-handoffs-and-recovery-denial",
+    title: "Handed Off in 22 Seconds: How Ransomware Gangs Share Access and Deny Recovery.",
+    date: "Dec 20, 2026",
+    cat: "security",
+    tags: ["security", "m-trends", "ransomware", "incident-response", "virtualization", "resilience"],
+    time: 35,
+    words: 6945,
+    excerpt: "Part 2 on M-Trends 2026: how criminal groups pass access to each other in about 22 seconds, and how ransomware crews now attack identity, hypervisors and backups so you cannot restore. Includes a resilience matrix and a hardening checklist.",
+  },
+  {
+    slug: "m-trends-2026-numbers-explained",
+    title: "M-Trends 2026 in Numbers: What 500,000 Hours of Incident Response Reveal.",
+    date: "Dec 20, 2026",
+    cat: "security",
+    tags: ["security", "m-trends", "incident-response", "threat-intelligence", "mandiant", "dwell-time"],
+    time: 33,
+    words: 6542,
+    excerpt: "Part 1 of a plain-language tour of Mandiant's M-Trends 2026: how attackers got in, how long they stayed, who found them, which tools they used and what changed since 2024, with a Monday morning checklist.",
+  },
+  {
     slug: "nca-aiio-pass-the-exam",
     title: "Pass the Exam: NCA-AIIO, NVIDIA AI Infrastructure and Operations.",
     date: "Dec 5, 2026",

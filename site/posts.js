@@ -16,6 +16,36 @@
 
 const POSTS = [
   {
+    slug: "software-careers-workforce-strategies-2032",
+    title: "Your Software Career Plan to 2032: What Employers Say They Will Do, and What You Can Do.",
+    date: "Dec 22, 2026",
+    cat: "resources",
+    tags: ["career", "future-of-jobs", "software-engineering", "ai", "devops", "hiring"],
+    time: 32,
+    words: 6491,
+    excerpt: "What the Future of Jobs Report 2027 says about workforce plans, AI in workflows, hiring and junior talent, with 30, 90 and 365 day plans for software people at every career stage.",
+  },
+  {
+    slug: "software-skills-2027-2032",
+    title: "Software Skills for 2027 to 2032: What to Learn, What Fades, and How to Move.",
+    date: "Dec 22, 2026",
+    cat: "resources",
+    tags: ["career", "skills", "future-of-jobs", "ai", "reskilling", "software-engineering"],
+    time: 33,
+    words: 6678,
+    excerpt: "A plain-language guide to the skills findings in the Future of Jobs Report 2027: rising and falling skills, hard to hire skills, routes out of web development and testing, and a learning roadmap.",
+  },
+  {
+    slug: "future-of-software-jobs-2027-2032",
+    title: "Software Jobs from 2027 to 2032: What Employers Expect to Grow and Shrink.",
+    date: "Dec 22, 2026",
+    cat: "resources",
+    tags: ["career", "future-of-jobs", "software-engineering", "ai", "india", "wef"],
+    time: 33,
+    words: 6550,
+    excerpt: "A plain language, independent reading of the Future of Jobs Report 2027 for software people: why web developers and testers are expected to decline, which tech roles grow, what AI changes, the India view and what to do at each career stage.",
+  },
+  {
     slug: "m-trends-2026-edge-saas-persistence",
     title: "Where Attackers Hide: Edge Devices, SaaS Tokens and Multi-Year Intrusions.",
     date: "Dec 20, 2026",

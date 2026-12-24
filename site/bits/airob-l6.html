@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Localization, map frames and grid localization — AI and ML for Robotics — cvam.sight</title>
+<link rel="stylesheet" href="../style.css?v=90">
+<link rel="stylesheet" href="../discover-tree.css?v=1">
+<script src="/theme-init.js?v=9"></script>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre','code']}};</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>.bm-tldr{border-left:3px solid #f0c040;padding:6px 0 6px 14px;margin:0 0 22px;color:var(--ink-faint)}.bm-note{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:14px 16px;margin:20px 0;background:rgba(201,100,66,.07)}h2{scroll-margin-top:20px;margin-top:38px}h3{margin-top:24px}.cram{border:1.5px solid #f0c040;border-radius:9px;padding:4px 18px 14px;margin:36px 0}table.papers{width:100%;border-collapse:collapse;margin:16px 0}table.papers th,table.papers td{border:1px solid var(--rule,#d8cfb8);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}table.papers th{background:rgba(148,138,120,.10)}.table-wrap{overflow-x:auto}details{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 14px;margin:10px 0}summary{cursor:pointer;font-weight:700}.diagram-container svg{max-width:100%;height:auto}mjx-container{font-size:108%!important}mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;padding:14px 12px;margin:18px 0!important;border-left:3px solid #f0c040;border-radius:6px;background:rgba(240,192,64,.09)}li mjx-container,td mjx-container{max-width:100%}.question{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 16px;margin:14px 0;background:rgba(148,138,120,.08)}</style>
+</head>
+<body class="discover-resource-detail discover-bits-page">
+<div class="progress-bar"></div>
+<div class="layout has-toc">
+<aside class="sidebar"><a href="../index.html" class="logo"><span class="dot"></span> cvam.sight</a><p class="sidebar-sub">blog from a devops + ml apprentice</p><nav><a href="../index.html">Home</a><a href="../series.html">Series</a><a href="../ai-native.html">AI Native</a><a href="../revision-notes.html">Revision Notes</a><a href="../archive.html">Archive</a><a href="../paperjuice.html">Paper Juice</a><a href="../discover.html" class="active">Discover</a><a href="../about.html">About</a></nav><div class="sidebar-footer"><p class="sidebar-stat" id="site-readers"></p><a href="https://www.linkedin.com/in/shivam-kumar2003/" target="_blank">LinkedIn</a><a href="mailto:shivam.sk2003@gmail.com">Email</a></div></aside>
+<div class="page">
+<article><div class="post-header"><p class="meta"><a href="/bits/ai-ml-robotics.html" style="color:var(--ink-faint);text-decoration:none">&larr; AI and ML for Robotics</a></p><h1>Localization, map frames and grid localization</h1></div>
+<div class="post-body"><p class="bm-tldr">Localization answers "where am I?". We learn the two coordinate frames, sort the problem types, and solve a grid localization step by hand.</p>
+
+<h2 id="what">What is localization?</h2>
+<p>You are meeting a friend on a busy road. "I walked ten steps into the first cross street" does not help them. "I am right opposite the coffee shop" does. You placed yourself against something in the shared world. A robot must do the same.</p>
+<p><strong>Localization</strong> means keeping a probability distribution over the robot's <strong>pose</strong>, given a map, the controls and the sensor readings. Pose means position and heading, \((x,y,\theta)\).</p>
+\[ bel(x_t)=p(x_t\mid z_{1:t},u_{1:t},m) \]
+<p>\(m\) is the map, \(u_{1:t}\) all controls so far and \(z_{1:t}\) all readings so far. The answer is not one point. It is something like "60% here, 30% there, 10% scattered". Example: \(bel=(0.6,0.3,0.1)\) over three aisles adds to 1.</p>
+<p>Why not just add up the distance travelled? Wheels slip and the error grows (<strong>drift</strong>). Why not use only the sensor? It is noisy and many places look alike. No single source is reliable, so we combine them.</p>
+<p>A heading resolution of 10° gives \(360/10=36\) possible headings. Keep this number; it returns when we count grid states.</p>
+<div class="bm-note">Even with a perfect robot and a static world, do not claim an exact pose. Always speak of probability.</div>
+<p>Localization is used by warehouse robots, vacuum cleaners, self-driving cars, Mars rovers (no GPS there) and surgical robots. Software agents use it too: a security bot asks which machine and privilege level it is at, and a web crawler asks which page it is on. The state changes, the maths does not.</p>
+<p>Robot navigation has three questions: Where am I? (localization) What is around me? (mapping) How do I reach the goal? (path planning).</p>
+
+<h2 id="frames">Global frame and robot frame</h2>
+<p>The <strong>global (map) frame</strong> is a fixed set of axes that everyone agrees on. The <strong>local (robot) frame</strong> moves with the robot: the origin is the robot and the x-axis points where it faces. A sensor reports things in the robot frame, so we must convert.</p>
+<p>A 2-D rotation by angle \(\theta\) is:</p>
+\[ R(\theta)=\begin{bmatrix}\cos\theta&amp;-\sin\theta\\\sin\theta&amp;\cos\theta\end{bmatrix} \]
+<p>Counter-clockwise turns use \(+\theta\). Clockwise turns use \(-\theta\).</p>
+<h3>Map to robot: translate, then rotate by −θ</h3>
+<p>Robot at \((2,3)\) with \(\theta=45^\circ\). Landmark at \((4,5)\).</p>
+<p><strong>Step 1, translate:</strong> subtract the robot position.</p>
+\[ \begin{bmatrix}4-2\\5-3\end{bmatrix}=\begin{bmatrix}2\\2\end{bmatrix} \]
+<p><strong>Step 2, rotate:</strong> turn by \(-45^\circ\).</p>
+\[ \begin{bmatrix}0.707&amp;0.707\\-0.707&amp;0.707\end{bmatrix}\begin{bmatrix}2\\2\end{bmatrix}=\begin{bmatrix}2.83\\0\end{bmatrix} \]
+<p>So the landmark is 2.83 m straight ahead. Its distance is \(\sqrt{2^2+2^2}=2.83\) m. (One slide picture shows 3.16 m; the coordinates give 2.83 m.)</p>
+<h3>Robot to map: rotate by +θ, then add the position</h3>
+\[ R(45^\circ)\begin{bmatrix}2.83\\0\end{bmatrix}+\begin{bmatrix}2\\3\end{bmatrix}=\begin{bmatrix}4\\5\end{bmatrix} \]
+<div class="diagram-container"><svg viewBox="0 0 680 300">
+<g font-family="'Kalam', cursive" fill="#1a1a1a" font-size="16">
+<path d="M60 260 L360 260 M60 260 L60 30" stroke="#888880" stroke-width="2" fill="none"/>
+<text x="300" y="285">map x</text><text x="10" y="22">map y</text>
+<path d="M160 180 L280 60" stroke="#b8860b" stroke-width="3" fill="none"/>
+<path d="M160 180 L90 110" stroke="#888880" stroke-width="2" stroke-dasharray="6 5" fill="none"/>
+<circle cx="160" cy="180" r="8"/><circle cx="280" cy="60" r="8" fill="#b8860b"/>
+<text x="172" y="198">robot (2,3)</text><text x="294" y="58">landmark (4,5)</text>
+<text x="228" y="135">robot x, 2.83 m</text><text x="68" y="100">robot y</text>
+<rect x="420" y="90" width="230" height="110" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<text x="435" y="120">Robot frame sees:</text><text x="435" y="148">landmark (2.83, 0)</text><text x="435" y="176">robot at (0, 0)</text>
+</g></svg><p class="diagram-label">Fig 1 — the same landmark in two frames</p></div>
+<div class="bm-note">You should understand why frames matter, but class stated that the localization numericals ignore frame alignment to keep the arithmetic simple.</div>
+
+<h2 id="types">Types of localization problems</h2>
+<p>First decide what kind of problem you have. Then pick the algorithm.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Axis</th><th>Easy side</th><th>Hard side</th></tr>
+<tr><td>Environment</td><td>Static: map features stay put</td><td>Dynamic: people and vehicles move</td></tr>
+<tr><td>Agents</td><td>Single robot</td><td>Multiple robots sharing beliefs</td></tr>
+<tr><td>Starting knowledge</td><td>Local: start pose known</td><td>Global: start pose unknown</td></tr>
+<tr><td>Motion</td><td>Passive: localize while doing the task</td><td>Active: move on purpose to reduce doubt</td></tr></table></div>
+<h3>The three core cases</h3>
+<ul>
+<li><strong>Local localization (position tracking):</strong> a vacuum robot starts at its dock and we correct small errors. One peak, so KF or EKF can work.</li>
+<li><strong>Global localization:</strong> the robot is switched on somewhere unknown. Start with equal belief everywhere and narrow it down.</li>
+<li><strong>Kidnapped robot:</strong> a confident robot is picked up and placed elsewhere. It still believes the old spot. It is harder than global localization because the robot is confidently wrong. A single Gaussian cannot recover; particle filters with random particles can.</li>
+</ul>
+<p>In a dynamic environment, a person walking past gives a <strong>short reading</strong>, so the measurement model must reject odd data. Multiple agents are harder because they must agree on a shared picture. This course stays with one agent.</p>
+<h3>Active localization</h3>
+<p>In a corridor of identical doors, a passive robot just keeps moving. An active robot turns, spots a red dustbin, and now knows where it is. This is a nice use of <strong>reinforcement learning</strong>: actions that reduce uncertainty get positive reward, the robot learns action values \(Q(s,a)\), and it picks the best turn.</p>
+<p>Example: if \(Q(s,\text{left})=0.8\) and \(Q(s,\text{right})=0.1\), turn left.</p>
+
+<h2 id="bayes">Markov localization and belief choices</h2>
+<p>Localization is the Bayes filter with a map. It is called <strong>Markov localization</strong> because the previous belief is enough.</p>
+\[ \begin{aligned}\overline{bel}(x_t)=\sum_{x_{t-1}}&amp;p(x_t\mid u_t,x_{t-1})\\ &amp;\times bel(x_{t-1})\end{aligned} \]
+\[ bel(x_t)=\eta\,p(z_t\mid x_t)\,\overline{bel}(x_t) \]
+<p>The first line is <strong>prediction</strong>: add up every way of arriving at \(x_t\). The second is <strong>correction</strong>: multiply by the sensor likelihood and normalise. With continuous states, the sum becomes an integral.</p>
+<p>Example: two cells with belief \((0.5,0.5)\), and you reach cell 2 from cell 1 with probability 0.8 and stay in cell 2 with probability 1. Then \(\overline{bel}(2)=0.8(0.5)+1(0.5)=0.9\).</p>
+<p>Prediction alone drifts and spreads out. Correction alone cannot separate look-alike places. You need both.</p>
+<p>A belief can be shown as one point estimate with a Gaussian, as a grid of probabilities, or as particles. For look-alike places a single Gaussian will not do.</p>
+
+<h2 id="example">Grid localization: full worked example</h2>
+<p><strong>Grid localization</strong> (histogram filter) cuts the space into cells and stores a probability for each. A corridor has four cells at 5, 10, 15 and 20. The robot does not know its start, so the belief is uniform: 0.25 each. It moves and then reads \(z=15\).</p>
+<p>Motion model (row = old cell, column = new cell):</p>
+<div class="table-wrap"><table class="papers"><tr><th>From \ to</th><th>5</th><th>10</th><th>15</th><th>20</th></tr>
+<tr><td>5</td><td>0.2</td><td>0.6</td><td>0.2</td><td>0</td></tr>
+<tr><td>10</td><td>0.2</td><td>0.1</td><td>0.6</td><td>0.1</td></tr>
+<tr><td>15</td><td>0.1</td><td>0.3</td><td>0.1</td><td>0.5</td></tr>
+<tr><td>20</td><td>0</td><td>0.1</td><td>0.3</td><td>0.6</td></tr></table></div>
+<p>Sensor likelihood of reading 15 in cells 5, 10, 15, 20: 0.1, 0.2, 0.4, 0.1.</p>
+<div class="bm-note">The class table had 0.3 in row 10, column 5, so that row added to 1.1. We use 0.2 here so it adds to 1. If an exam table does not add to 1, say so, then follow the given numbers. With the class value you get about (0.07, 0.25, 0.55, 0.14), so the answer is the same cell.</div>
+<p><strong>Step 1, predict.</strong> Multiply each column by 0.25 and add.</p>
+\[ \overline{bel}(5)=0.25(0.2+0.2+0.1+0)=0.125 \]
+\[ \overline{bel}(10)=0.25(0.6+0.1+0.3+0.1)=0.275 \]
+\[ \overline{bel}(15)=0.25(0.2+0.6+0.1+0.3)=0.3 \]
+\[ \overline{bel}(20)=0.25(0+0.1+0.5+0.6)=0.3 \]
+<p>Check: they add to 1.</p>
+<p><strong>Step 2, correct and normalise.</strong></p>
+<div class="table-wrap"><table class="papers"><tr><th>Cell</th><th>Predicted</th><th>Likelihood</th><th>Product</th><th>Belief</th></tr>
+<tr><td>5</td><td>0.125</td><td>0.1</td><td>0.0125</td><td>0.057</td></tr>
+<tr><td>10</td><td>0.275</td><td>0.2</td><td>0.055</td><td>0.253</td></tr>
+<tr><td>15</td><td>0.3</td><td>0.4</td><td>0.12</td><td>0.552</td></tr>
+<tr><td>20</td><td>0.3</td><td>0.1</td><td>0.03</td><td>0.138</td></tr></table></div>
+<p>The sum of products is 0.2175, so divide each product by it. <strong>Cell 15 is most likely.</strong> If a move is impossible, its table entry is 0 and it adds nothing.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 270">
+<g font-family="'Kalam', cursive" fill="#1a1a1a" font-size="15">
+<path d="M40 220 L660 220" stroke="#888880" stroke-width="2" fill="none"/>
+<g fill="#f5f5f0" stroke="#888880"><rect x="80" y="195" width="35" height="25"/><rect x="220" y="165" width="35" height="55"/><rect x="360" y="160" width="35" height="60"/><rect x="500" y="160" width="35" height="60"/></g>
+<g fill="#b8860b"><rect x="120" y="209" width="35" height="11"/><rect x="260" y="169" width="35" height="51"/><rect x="400" y="110" width="35" height="110"/><rect x="540" y="192" width="35" height="28"/></g>
+<text x="95" y="245">cell 5</text><text x="235" y="245">cell 10</text><text x="375" y="245">cell 15</text><text x="515" y="245">cell 20</text>
+<text x="400" y="100">0.55</text><text x="262" y="160">0.25</text>
+<rect x="60" y="30" width="20" height="14" fill="#f5f5f0" stroke="#888880"/><text x="88" y="43">predicted (before sensing)</text>
+<rect x="340" y="30" width="20" height="14" fill="#b8860b"/><text x="368" y="43">corrected (after sensing)</text>
+</g></svg><p class="diagram-label">Fig 2 — the sensor reading sharpens the belief</p></div>
+
+<h2 id="resolution">The resolution trade-off</h2>
+<p>Grid localization treats the belief as flat inside each cell. This is the <strong>piecewise constant approximation</strong>. Small cells are accurate but costly. For a 20 m × 20 m area with 36 headings:</p>
+<div class="table-wrap"><table class="papers"><tr><th>Cell size</th><th>Position cells</th><th>Pose states</th><th>vs 1 m</th></tr>
+<tr><td>1 m</td><td>400</td><td>14,400</td><td>1×</td></tr>
+<tr><td>0.5 m</td><td>1,600</td><td>57,600</td><td>4×</td></tr>
+<tr><td>0.2 m</td><td>10,000</td><td>360,000</td><td>25×</td></tr>
+<tr><td>0.1 m</td><td>40,000</td><td>1,440,000</td><td>100×</td></tr></table></div>
+\[ N=\frac{W}{r}\times\frac{H}{r}\times n_\theta \]
+<p>\(W,H\) are width and height, \(r\) is cell size and \(n_\theta\) the number of headings. Example: \(20/0.5\times20/0.5\times36=57{,}600\).</p>
+
+<h2 id="speedup">Making grid localization practical</h2>
+<h3>Fine grid: do less work</h3>
+<ul>
+<li><strong>Pre-caching:</strong> in a static world, compute expected sensor readings once and reuse them.</li>
+<li><strong>Sensor sub-sampling:</strong> a LiDAR may give hundreds of points; use a useful subset.</li>
+<li><strong>Delayed motion updates and selective updating:</strong> update only now and then, or only cells that matter. This is safe only when uncertainty is low.</li>
+</ul>
+<h3>Coarse or mixed grid</h3>
+<ul>
+<li><strong>Mixed resolution:</strong> fine cells near the robot or within sensor range (say the first 10 m), coarse cells elsewhere. A <strong>topological</strong> map uses places and links instead of cells.</li>
+<li><strong>Inflate motion noise:</strong> with 1 m cells, small 0.2 m steps never leave cell 0 and the belief gets stuck. So move a share of belief to the next cell, equal to movement divided by cell size: \(0.2/1=20\%\). Cell 0 then holds \(1,\ 0.8,\ 0.64,\ 0.51,\ 0.41,\ 0.33\) over six times. After five moves \(0.8^5=0.33\).</li>
+<li><strong>Inflate measurement noise:</strong> a cell is wide, so a tight sensor model punishes it unfairly. The robot is really at 0.4 m and reads 2.6 m to a landmark at 3 m. The cell is taken to expect 3 m. Using only the exponent \(e^{-(2.6-3)^2/(2\sigma^2)}\): with \(\sigma=0.1\) cell 0 scores \(e^{-8}=0.0003\), and with \(\sigma=0.5\) it scores \(e^{-0.32}=0.73\).</li>
+</ul>
+<h3>Where AI and ML help</h3>
+<ul>
+<li>Fuse LiDAR, camera, IMU and WiFi into one learned likelihood.</li>
+<li>A CNN turns a camera image into a probability map over cells.</li>
+<li>RL recommends the action that will reduce uncertainty most.</li>
+<li>Learn motion noise from odometry compared with ground truth, instead of guessing 20%.</li>
+</ul>
+<p>Grid localization works best in small spaces with a few plausible poses. It becomes very expensive for the kidnapped robot problem in a large area, because you need a fine grid and many updates. In class the particle filter was preferred there. (A grid does keep some probability in every cell if the models allow it, so recovery is possible, only costly.)</p>
+<div class="bm-note">Class stressed that the discrete Bayes filter is the basis for grid localization, and that the mid-semester localization material ends with these methods and the particle version in the next lesson.</div>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>Robot at (1,1) facing 90°. Landmark at (1,4). Where is it in the robot frame?</summary><p>Translate: (0,3). Rotate by −90°: \(x'=0\cos90^\circ+3\sin90^\circ=3\), \(y'=-0+3\cos90^\circ=0\). So (3, 0): 3 m straight ahead.</p></details>
+<details><summary>How does the kidnapped robot problem differ from global localization?</summary><p>In global localization the robot knows it does not know. A kidnapped robot is confident in the wrong place and must first notice.</p></details>
+<details><summary>Belief (0.5, 0.5), likelihoods (0.9, 0.3). Find the new belief.</summary><p>Products 0.45 and 0.15, sum 0.6, belief (0.75, 0.25).</p></details>
+<details><summary>A 10 m × 10 m area, 0.5 m cells, 8 headings. How many states?</summary><p>\(20\times20\times8=3200\).</p></details>
+<details><summary>Give one example each of passive and active localization.</summary><p>Passive: a vacuum follows its cleaning path and the filter just reads the data. Active: it turns to look for a unique object before continuing.</p></details>
+<details><summary>Why inflate motion noise with coarse cells?</summary><p>Small moves stay inside one cell, so without it the belief never moves. Adding spread lets probability flow to the next cell.</p></details>
+<details><summary>Why can a single Gaussian not be used in a symmetric building?</summary><p>There are several equally likely places, so the belief has several peaks.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Localization: belief over pose given map, controls and readings.</li>
+<li>Map to robot: subtract position, rotate by \(-\theta\).</li>
+<li>Robot to map: rotate by \(+\theta\), add position.</li>
+<li>\(R(\theta)\) has rows \((\cos\theta,-\sin\theta)\) and \((\sin\theta,\cos\theta)\).</li>
+<li>Four axes: static/dynamic, single/multi, local/global, passive/active.</li>
+<li>Three hurdles: tracking, global, kidnapped.</li>
+<li>Predict: sum of motion probability × old belief.</li>
+<li>Correct: multiply by likelihood, then normalise.</li>
+<li>States: cells along width × cells along height × headings.</li>
+<li>Halving the cell size gives 4× the position cells.</li>
+<li>Coarse grid fixes: inflate motion and measurement noise.</li>
+</ul></section>
+</div><div class="post-nav"><a href="/bits/airob-l5.html">&larr; previous</a><a href="/bits/airob-l7.html">next lesson &rarr;</a></div></article>
+<footer class="footer"><span>&copy; cvam — written in plaintext, served warm</span></footer>
+</div>
+<aside class="toc-panel"><p class="toc-panel-label">// on this page</p><nav id="toc-nav"></nav></aside>
+</div>
+<script src="../posts.js?v=2"></script><script src="../stats.js?v=2"></script><script src="../app.js?v=43"></script><script defer src="../settings.js?v=18"></script><script defer src="../reader.js?v=3"></script>
+</body>
+</html>

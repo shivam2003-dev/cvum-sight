@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Occupancy grid mapping — AI and ML for Robotics — cvam.sight</title>
+<link rel="stylesheet" href="../style.css?v=90">
+<link rel="stylesheet" href="../discover-tree.css?v=1">
+<script src="/theme-init.js?v=9"></script>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre','code']}};</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>.bm-tldr{border-left:3px solid #f0c040;padding:6px 0 6px 14px;margin:0 0 22px;color:var(--ink-faint)}.bm-note{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:14px 16px;margin:20px 0;background:rgba(201,100,66,.07)}h2{scroll-margin-top:20px;margin-top:38px}h3{margin-top:24px}.cram{border:1.5px solid #f0c040;border-radius:9px;padding:4px 18px 14px;margin:36px 0}table.papers{width:100%;border-collapse:collapse;margin:16px 0}table.papers th,table.papers td{border:1px solid var(--rule,#d8cfb8);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}table.papers th{background:rgba(148,138,120,.10)}.table-wrap{overflow-x:auto}details{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 14px;margin:10px 0}summary{cursor:pointer;font-weight:700}.diagram-container svg{max-width:100%;height:auto}mjx-container{font-size:108%!important}mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;padding:14px 12px;margin:18px 0!important;border-left:3px solid #f0c040;border-radius:6px;background:rgba(240,192,64,.09)}li mjx-container,td mjx-container{max-width:100%}.question{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 16px;margin:14px 0;background:rgba(148,138,120,.08)}</style>
+</head>
+<body class="discover-resource-detail discover-bits-page">
+<div class="progress-bar"></div>
+<div class="layout has-toc">
+<aside class="sidebar"><a href="../index.html" class="logo"><span class="dot"></span> cvam.sight</a><p class="sidebar-sub">blog from a devops + ml apprentice</p><nav><a href="../index.html">Home</a><a href="../series.html">Series</a><a href="../ai-native.html">AI Native</a><a href="../revision-notes.html">Revision Notes</a><a href="../archive.html">Archive</a><a href="../paperjuice.html">Paper Juice</a><a href="../discover.html" class="active">Discover</a><a href="../about.html">About</a></nav><div class="sidebar-footer"><p class="sidebar-stat" id="site-readers"></p><a href="https://www.linkedin.com/in/shivam-kumar2003/" target="_blank">LinkedIn</a><a href="mailto:shivam.sk2003@gmail.com">Email</a></div></aside>
+<div class="page">
+<article><div class="post-header"><p class="meta"><a href="/bits/ai-ml-robotics.html" style="color:var(--ink-faint);text-decoration:none">&larr; AI and ML for Robotics</a></p><h1>Occupancy grid mapping</h1></div>
+<div class="post-body"><p class="bm-tldr">Last time we knew the map and searched for the robot. Now we know where the robot is and build the map, one cell at a time.</p>
+
+<h2 id="why">Why mapping?</h2>
+<p><strong>Mapping</strong> answers "what is around me?". A vacuum robot leaves the factory knowing only its test room. In your home it must learn a new one. A warehouse also changes when someone moves the shelves.</p>
+<p>The robot must label space as <strong>free</strong> (can drive), <strong>occupied</strong> (obstacle) or <strong>unknown</strong> (not seen yet).</p>
+<p>A LiDAR beam that returns after 5 m (maximum range 10 m) tells us three things. The path up to 5 m is free. The spot at 5 m is occupied. Behind it we know nothing. It is like a torch in a dark room.</p>
+<p>The mapping problem is to estimate the map \(m\) from readings and known poses:</p>
+\[ p(m\mid z_{1:t},x_{1:t}) \]
+<p>\(z_{1:t}\) are all sensor readings and \(x_{1:t}\) all robot poses (which follow from the motion commands). Example: after three scans a cell might be 0.98 occupied.</p>
+<p>Why a probability and not just 0 or 1? Because readings are noisy and the pose is only an estimate. More scans give more evidence, so the belief sharpens.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 200">
+<g font-family="'Kalam', cursive" fill="#1a1a1a" font-size="16" text-anchor="middle">
+<g stroke="#888880"><rect x="120" y="60" width="80" height="60" fill="#fffdf0"/><rect x="200" y="60" width="80" height="60" fill="#fffdf0"/><rect x="280" y="60" width="80" height="60" fill="#fffdf0"/><rect x="360" y="60" width="80" height="60" fill="#888880"/><rect x="440" y="60" width="80" height="60" fill="#f5f5f0"/><rect x="520" y="60" width="80" height="60" fill="#f5f5f0"/></g>
+<circle cx="70" cy="90" r="20" fill="#b8860b"/>
+<path d="M90 90 L360 90" stroke="#b8860b" stroke-width="3" fill="none"/>
+<text x="70" y="140">robot</text><text x="240" y="150">free (below 0.5)</text><text x="400" y="45">hit: occupied</text><text x="520" y="150">unknown (0.5)</text>
+</g></svg><p class="diagram-label">Fig 1 — what one beam tells us</p></div>
+
+<h2 id="setup">Representation and assumptions</h2>
+<div class="table-wrap"><table class="papers"><tr><th>Map type</th><th>Stores</th><th>Trade-off</th></tr>
+<tr><td>Feature based</td><td>Landmarks (tags, corners, chargers) and their positions</td><td>Light on memory, says little about free space</td></tr>
+<tr><td>Location based (grid)</td><td>A value for every cell \(m_1,m_2,\dots,m_N\)</td><td>Shows free space, needs more memory</td></tr></table></div>
+<p>For a security bot, the "feature map" could be servers and API endpoints joined by links, and the "grid" could be the address range cut into subnets.</p>
+<p>Occupancy grid mapping assumes:</p>
+<ol>
+<li><strong>Discretised space:</strong> the world is cut into cells, each with one variable \(m_i\).</li>
+<li><strong>Static environment:</strong> nothing moves while mapping.</li>
+<li><strong>Independent cells:</strong> one cell's state does not affect its neighbour's. Not quite true, but it makes the maths easy.</li>
+<li><strong>Known pose:</strong> we know where the robot is.</li>
+</ol>
+\[ p(m\mid z,x)\approx\prod_i p(m_i\mid z,x) \]
+<p>Example: with three independent cells occupied with probabilities 0.9, 0.2 and 0.5, the map "occupied, free, occupied" has probability \(0.9\times0.8\times0.5=0.36\).</p>
+
+<h2 id="models">Inverse and forward models</h2>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Inverse model</th><th>Forward model</th></tr>
+<tr><td>Question</td><td>Given the reading, is the cell occupied?</td><td>Given a map, how likely is this reading?</td></tr>
+<tr><td>Formula</td><td>\(p(m_i\mid z,x)\)</td><td>\(p(z\mid m,x)\)</td></tr>
+<tr><td>ML cousin</td><td>Discriminative, like logistic regression</td><td>Generative, like naive Bayes</td></tr>
+<tr><td>Style</td><td>Cell by cell, fast</td><td>Compare candidate maps, pick the best</td></tr></table></div>
+<p>The forward model picks the map with the highest posterior. This is <strong>maximum a posteriori (MAP)</strong> estimation. Here "MAP" is not the robot's map. It is like checking which working would produce a known answer.</p>
+<p>Example: if two candidate maps have equal priors and give the observed reading probabilities 0.6 and 0.2, choose the first: its posterior is \(0.6/0.8=0.75\).</p>
+
+<h2 id="logodds">Log-odds: the friendly form</h2>
+<p>The <strong>odds</strong> of a cell are occupied divided by free. The <strong>log-odds</strong> is its natural logarithm:</p>
+\[ l=\ln\frac{p}{1-p}\qquad p=1-\frac{1}{1+e^{l}} \]
+<p>\(p\) is the probability that the cell is occupied. Why use it? Updates become simple addition.</p>
+<div class="table-wrap"><table class="papers"><tr><th>\(p\)</th><th>Odds</th><th>Log-odds</th><th>Meaning</th></tr>
+<tr><td>0.2</td><td>0.25</td><td>−1.386</td><td>Probably free</td></tr>
+<tr><td>0.5</td><td>1</td><td>0</td><td>Unknown</td></tr>
+<tr><td>0.7</td><td>2.33</td><td>0.847</td><td>Probably occupied</td></tr>
+<tr><td>0.8</td><td>4</td><td>1.386</td><td>More sure</td></tr></table></div>
+<p>Positive means occupied, negative means free, zero means no idea. Certainty of "free" goes toward minus infinity, and certainty of "occupied" toward plus infinity.</p>
+
+<h2 id="update">The recursive update</h2>
+<p>For each cell that the scan covers:</p>
+\[ \begin{aligned}l_{t,i}=\;&amp;l_{t-1,i}-l_0\\ &amp;+\ln\frac{p(m_i\mid z_t,x_t)}{1-p(m_i\mid z_t,x_t)}\end{aligned} \]
+<p>In words: old belief, plus what this scan says, minus the prior \(l_0\) so it is not counted twice. With prior 0.5, \(l_0=0\). Cells outside the scan keep their old value.</p>
+<h3>Algorithm</h3>
+<ol>
+<li>Set all cells to \(l=0\).</li>
+<li>Take the known pose and a scan.</li>
+<li>For each cell touched by a beam, apply the inverse sensor model and update.</li>
+<li>Move and repeat.</li>
+</ol>
+<p>At worst every cell is visited, so one update costs \(O(N)\) for \(N\) cells.</p>
+<h3>One cell</h3>
+<p>The cell is unknown (\(l=0\)). The sensor model says occupied with probability 0.7:</p>
+\[ l=0+\ln\frac{0.7}{0.3}-0=0.847 \]
+\[ p=1-\frac{1}{1+e^{0.847}}=0.70 \]
+<h3>A 4 × 4 grid</h3>
+<p>Cells are numbered (row, column) from 0. All start at \(l=0\). The robot is at (3,0) and shoots a beam up the column. It hits at (1,0). The model gives \(+1.39\) for the hit cell and \(-1.39\) for a passed cell.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Cell</th><th>Old</th><th>Added</th><th>New \(l\)</th><th>\(p\)</th></tr>
+<tr><td>(1,0) hit</td><td>0</td><td>+1.39</td><td>1.39</td><td>0.80</td></tr>
+<tr><td>(2,0) passed</td><td>0</td><td>−1.39</td><td>−1.39</td><td>0.20</td></tr></table></div>
+<p>\(p=0.2\) means 80% free, not 100%. One scan is only some evidence.</p>
+<h3>Repeated scans</h3>
+<p>Three scans each saying 0.8:</p>
+\[ l_1=1.386,\ l_2=2.773,\ l_3=4.159 \]
+\[ p_1=0.80,\ p_2=0.94,\ p_3=0.985 \]
+<p>If one scan says 0.8 and the next says 0.2, then \(1.386-1.386=0\). The cell is back to unknown. More scans do not always push toward 1; they push toward what the evidence says.</p>
+<p>The robot stores the whole grid in memory. For large areas use coarser cells or a feature map. You save memory and lose accuracy.</p>
+
+<h2 id="fusion">Naive Bayes: fusing two sensors</h2>
+<p>One sensor can fail: a camera in fog, GPS indoors, wheel odometry on a slippery floor. <strong>Sensor fusion</strong> combines several. You can weigh them using experience (give less weight to the one that is weak in your warehouse), or learn the weights from logged data.</p>
+<p>Naive Bayes treats the two readings as independent once the cell's true state is known:</p>
+\[ \begin{aligned}P(O\mid s_A,s_B)\propto\;&amp;P(s_A\mid O)\\ &amp;\times P(s_B\mid O)\,P(O)\end{aligned} \]
+<p>\(O\) means occupied and \(s_A,s_B\) are the two sensor results. Do the same for free, then normalise.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Says "occupied" when the cell is</th><th>Laser A</th><th>Ultrasonic B</th></tr>
+<tr><td>Occupied</td><td>0.9</td><td>0.8</td></tr>
+<tr><td>Free (false alarm)</td><td>0.1</td><td>0.3</td></tr></table></div>
+<p>Prior is 0.5 each.</p>
+<p><strong>Both say occupied</strong></p>
+\[ \text{occ}: 0.9\times0.8\times0.5=0.36 \]
+\[ \text{free}: 0.1\times0.3\times0.5=0.015 \]
+\[ P(\text{occ})=\frac{0.36}{0.375}=0.96 \]
+<p><strong>They disagree</strong> (laser yes, ultrasonic no). Use \(1-0.8=0.2\) and \(1-0.3=0.7\).</p>
+\[ \text{occ}: 0.9\times0.2\times0.5=0.09 \]
+\[ \text{free}: 0.1\times0.7\times0.5=0.035 \]
+\[ P(\text{occ})=\frac{0.09}{0.125}=0.72 \]
+<p>Still occupied, but less sure. The laser wins because it is the more reliable sensor. (Dust could also fool it, which is why 0.72 is not 1.)</p>
+
+<h2 id="hill">Hill climbing: search for the best map</h2>
+<p>With a 4 × 4 grid there are \(2^{16}=65{,}536\) possible maps. We cannot test them all. <strong>Hill climbing</strong> starts with a guess, changes one cell at a time and keeps changes that score better. It needs little memory, works on the local area and suits changing places. It can get stuck at a <strong>local optimum</strong> (a small hill that is not the highest); a little random change can help.</p>
+<p>The score compares the real reading \(z_{act}\) with what a simple simulator predicts, \(z_{sim}\), for the guessed map (a forward model). \(\sigma^2\) is the sensor noise variance:</p>
+\[ h=-\frac{(z_{act}-z_{sim})^2}{2\sigma^2} \]
+<p>Closer to 0 is better.</p>
+<h3>Example</h3>
+<p>Robot at (0,1). The real reading is 3 m. Cells (1,1), (2,1), (3,1) lie 1, 2 and 3 m away. Take \(\sigma^2=0.25\). Start with all cells free; the simulator then says 4 m.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Candidate map</th><th>\(z_{sim}\)</th><th>Score</th><th>Keep?</th></tr>
+<tr><td>All free (start)</td><td>4</td><td>−2</td><td>baseline</td></tr>
+<tr><td>Flip (1,1) to occupied</td><td>1</td><td>−8</td><td>No, worse</td></tr>
+<tr><td>Flip (2,1) to occupied</td><td>2</td><td>−2</td><td>No gain</td></tr>
+<tr><td>Flip (3,1) to occupied</td><td>3</td><td>0</td><td>Yes</td></tr></table></div>
+<p>So the learned local map is (1,1) = 0, (2,1) = 0, (3,1) = 1. We would continue from this map with further flips.</p>
+<p>Think of it like a search tree in tic-tac-toe: each single change of a cell is one child.</p>
+
+<h2 id="exam">Exam guidance</h2>
+<div class="bm-note">As said in class about the mid-semester: only the <strong>introduction</strong> to mapping from this session is included, not the algorithms demonstrated in it. The earlier session had said the syllabus runs up to occupancy grid mapping. A previous year's mid-sem paper had a log-odds grid question, so learn that update anyway.</div>
+<div class="bm-note">Also said: focus on topics up to session 7; almost 15 marks would come from localization; expect both concept and higher-order questions; the whole paper is built around one use case, so read repeated story details carefully, as a question may add new settings. Look at the sample paper on the course portal. Gradient descent and backpropagation for mapping will not be asked. Where a question needs a simulated value or random choice, the paper is expected to give it.</div>
+<p>After the mid-semester comes <strong>SLAM</strong> (simultaneous localization and mapping), where neither the pose nor the map is known.</p>
+<p>In diagrams of that topic, ellipses around the robot show pose uncertainty and ellipses around landmarks show measurement uncertainty. A wider ellipse means a less sure estimate.</p>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>What are the key assumptions of occupancy grid mapping?</summary><p>Known pose, static world, space cut into cells, and independent cells.</p></details>
+<details><summary>Inverse versus forward model?</summary><p>Inverse estimates cell occupancy from the reading. Forward asks how likely the reading is under a candidate map.</p></details>
+<details><summary>Convert p = 0.9 to log-odds and back.</summary><p>\(l=\ln9=2.197\). \(p=1-1/(1+e^{2.197})=0.9\).</p></details>
+<details><summary>A cell has l = 0.847. The next scan gives p = 0.6, prior 0.5. New probability?</summary><p>\(l=0.847+\ln1.5=1.253\), so \(p=0.78\).</p></details>
+<details><summary>Using the two-sensor table, what if both say free?</summary><p>Occupied: \(0.1\times0.2\times0.5=0.01\). Free: \(0.9\times0.7\times0.5=0.315\). \(P(\text{occ})=0.01/0.325=0.03\).</p></details>
+<details><summary>Why use hill climbing instead of scoring every map?</summary><p>There are \(2^N\) maps. Hill climbing checks only neighbours, saving time and memory, at the risk of a local optimum.</p></details>
+<details><summary>Why might a feature map be preferred in a huge area?</summary><p>It stores only landmarks, so it needs far less memory than a fine grid.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Mapping: known pose, unknown map.</li>
+<li>Beam: free before the hit, occupied at it, unknown beyond.</li>
+<li>\(l=\ln\frac{p}{1-p}\), \(p=1-\frac{1}{1+e^{l}}\).</li>
+<li>\(l_t=l_{t-1}+\text{inverse model log-odds}-l_0\).</li>
+<li>\(l=0\) unknown, positive occupied, negative free.</li>
+<li>Cells outside the scan stay unchanged.</li>
+<li>Inverse: \(p(m\mid z,x)\). Forward: \(p(z\mid m,x)\).</li>
+<li>Naive Bayes fusion: multiply likelihoods and prior, normalise.</li>
+<li>Hill climbing: flip one cell, keep if the score improves.</li>
+<li>Grid: detailed but memory hungry. Features: light but sparse.</li>
+</ul></section>
+</div><div class="post-nav"><a href="/bits/airob-l7.html">&larr; previous</a><a href="/bits/airob-l9.html">next lesson &rarr;</a></div></article>
+<footer class="footer"><span>&copy; cvam — written in plaintext, served warm</span></footer>
+</div>
+<aside class="toc-panel"><p class="toc-panel-label">// on this page</p><nav id="toc-nav"></nav></aside>
+</div>
+<script src="../posts.js?v=2"></script><script src="../stats.js?v=2"></script><script src="../app.js?v=43"></script><script defer src="../settings.js?v=18"></script><script defer src="../reader.js?v=3"></script>
+</body>
+</html>

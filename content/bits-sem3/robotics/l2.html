@@ -1,0 +1,126 @@
+<!-- title: How a robot sees: sensors, states, maps and the beam idea -->
+<!-- summary: Internal and external sensors, range-sensing principles, how state and map are written, and how a measurement corrects a predicted position. -->
+<p class="bm-tldr">Motion tells the robot where it should be. Sensors tell it whether that is true. Here we learn the sensors, the notation and the predict-then-correct habit.</p>
+
+<h2 id="loop">The robot's daily loop</h2>
+<p>A warehouse robot must carry a parcel from shelf A to station B. It observes the surroundings (<strong>perception</strong>), works out where it is (<strong>localization</strong>), plans, moves, and observes again until it reaches the goal.</p>
+<p>Which is harder, knowing where you are or deciding where to go? Knowing where you are. Even a perfect route on a mall map is useless if you cannot find the "You are here" dot.</p>
+<p>A robot needs two abilities working together:</p>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Motion</th><th>Perception</th></tr>
+<tr><td>Question</td><td>Where have I moved?</td><td>What is around me?</td></tr>
+<tr><td>Source</td><td>Commands sent to actuators</td><td>Sensor readings</td></tr>
+<tr><td>Filter step</td><td>Predict</td><td>Correct (update)</td></tr></table></div>
+<p>A robot cannot trust one sensor. A camera fails in the dark or fog. GPS fails indoors. An ultrasonic sensor can break. Combining sensors lets one cover for another. But you do not need every sensor on the market: the designer picks what the task needs, based on the environment, the required range, the cost and the reliability. A greenhouse robot, for instance, has no use for GPS.</p>
+
+<h2 id="two-kinds">Internal and external sensors</h2>
+<p><strong>Proprioceptive sensors</strong> measure the robot itself. Think of closing your eyes and still knowing your arm is raised. Examples are wheel encoders (count rotations) and the <strong>IMU</strong> (inertial measurement unit, which measures acceleration and rotation rate).</p>
+<p><strong>Exteroceptive sensors</strong> measure the outside world: range sensors, cameras, radiance (light or heat) sensors and force sensors.</p>
+<p>Internal sensors alone are not enough. If the floor is oily, the wheels turn but the robot slips. And no encoder can tell you that a person is standing ahead or that a new shelf has appeared.</p>
+
+<h2 id="range">How range sensors measure distance</h2>
+<p>A <strong>range sensor</strong> outputs the distance to the nearest object. The course, like the textbook, works mostly with laser range sensors (LiDAR).</p>
+<h3>Time of flight</h3>
+<p>Send a signal, wait for the echo, use school physics:</p>
+\[ d=\frac{v\,t}{2} \]
+<p>Here \(d\) is the distance, \(v\) is the signal speed (light for LiDAR, sound for ultrasonic) and \(t\) is the round-trip time. The \(2\) is there because the signal travels to the object and back.</p>
+<ul>
+<li>Ultrasonic: \(v=343\) m/s, \(t=0.02\) s gives \(d=3.43\) m.</li>
+<li>LiDAR: \(v=3\times10^8\) m/s, \(t=20\) ns gives \(d=3\) m.</li>
+</ul>
+<p>Both formulas are identical, but light is so much faster that LiDAR needs far finer timing. The reading also depends on the medium (air, water) and the surface, so it is never perfectly exact.</p>
+<h3>Triangulation</h3>
+<p>An emitter sends a spot of light straight out. A detector sits a known distance \(B\) (the <strong>baseline</strong>) to the side and sees the spot at angle \(\beta\) measured from the baseline. The three points form a right triangle, so</p>
+\[ d=B\tan\beta \]
+<p>With \(B=0.1\) m and \(\beta=80^\circ\): \(d=0.1\times5.67=0.567\) m. If you define the angle at the other corner of the triangle, the same formula is written \(d=B/\tan\beta\). So always draw the triangle first.</p>
+<h3>Other principles (know the idea only)</h3>
+<ul>
+<li><strong>Structured light:</strong> project a pattern (stripes, checks) and read the depth from how it bends.</li>
+<li><strong>Phase shift:</strong> send a periodic wave and compare the phase of what returns.</li>
+<li><strong>Stereo vision:</strong> two cameras, like two eyes. A near object shifts more between the two pictures.</li>
+<li><strong>Radar:</strong> radio waves. Good in bad weather and for long range, but lower resolution.</li>
+</ul>
+<p>For stereo, depth is</p>
+\[ Z=\frac{f\,B}{\delta} \]
+<p>where \(f\) is the focal length in pixels, \(B\) the distance between cameras and \(\delta\) the pixel shift, called disparity. With \(f=700\), \(B=0.12\) m and \(\delta=42\): \(Z=700\times0.12/42=2\) m.</p>
+<div class="bm-note">For triangulation and the other working principles, the lecture said an overall understanding is enough for evaluation. The maths in the course is built on time-of-flight range readings.</div>
+
+<h2 id="state">Writing down state, percept and control</h2>
+<p>The <strong>state</strong> \(x_t\) is what we want to know at time \(t\). For a flat floor the minimum is the position, and the better version adds the heading. Together they are the <strong>pose</strong>:</p>
+\[ x_t=(x,\;y,\;\theta) \]
+<p>Here \(x,y\) are coordinates and \(\theta\) is the direction the robot faces. Example: \((14.1,\;12.7,\;0.75)\) means 14.1 m east, 12.7 m north, turned 0.75 radians.</p>
+<p>The <strong>global frame</strong> is a fixed set of axes for the whole map. The <strong>robot frame</strong> moves with the robot, with the robot at the centre. Sensors report in the robot frame ("wall 2 m ahead of me"), so readings must be converted to the global frame before use.</p>
+<p>A richer <em>kinematic</em> state adds joint settings. A <em>dynamic</em> state adds velocities. The <strong>degree of freedom</strong> is the number of independent ways something can move. A sliding door has 1. A finger joint that bends and also sways has 2. A free object in 3D has 6.</p>
+<p>Robots are also classed by their motors. <strong>Fully actuated:</strong> every degree of freedom has a motor. <strong>Under-actuated:</strong> fewer. <strong>Over-actuated:</strong> extra motors, kept for fault tolerance.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Symbol</th><th>Meaning</th><th>Example</th></tr>
+<tr><td>\(x_t\)</td><td>State (pose) at time \(t\)</td><td>\((10,5,0)\)</td></tr>
+<tr><td>\(z_t\)</td><td>Measurement (percept)</td><td>wall at 4.2 m</td></tr>
+<tr><td>\(u_t\)</td><td>Control command</td><td>move left 1 m</td></tr>
+<tr><td>\(m\)</td><td>Map of the environment</td><td>walls, shelves</td></tr></table></div>
+<p>A history is written \(z_{1:t}=z_1,z_2,\dots,z_t\). Controls are written the same way, \(u_{1:t}\).</p>
+
+<h2 id="maps">Two kinds of map</h2>
+<p>A <strong>location-based map</strong> cuts the floor into grid cells. Each cell says occupied (\(1\)) or free (\(0\)). A <strong>feature-based map</strong> lists only the landmarks: an ID, a position, and maybe extra features or velocity.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 270">
+<g font-family="'Kalam', cursive" font-size="17" text-anchor="middle">
+<g fill="#fffdf0" stroke="#888880"><rect x="60" y="30" width="200" height="200"/><path d="M110 30 V230 M160 30 V230 M210 30 V230 M60 80 H260 M60 130 H260 M60 180 H260" fill="none"/></g>
+<g fill="#888880"><rect x="110" y="80" width="50" height="50"/><rect x="160" y="80" width="50" height="50"/><rect x="210" y="180" width="50" height="50"/></g>
+<rect x="400" y="30" width="220" height="200" rx="6" fill="#f5f5f0" stroke="#888880"/>
+<g fill="#b8860b"><circle cx="455" cy="75" r="9"/><circle cx="560" cy="115" r="9"/><circle cx="470" cy="180" r="9"/></g>
+<text x="455" y="105" fill="#1a1a1a">shelf A</text><text x="560" y="145" fill="#1a1a1a">station B</text><text x="470" y="210" fill="#1a1a1a">charger</text>
+<text x="160" y="258" fill="#1a1a1a">location-based (every cell)</text><text x="510" y="258" fill="#1a1a1a">feature-based (landmarks only)</text>
+</g></svg><p class="diagram-label">Fig 2 — the same place stored two ways</p></div>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Location-based</th><th>Feature-based</th></tr>
+<tr><td>Stores</td><td>Every cell</td><td>Only landmarks</td></tr>
+<tr><td>Knows free space?</td><td>Yes</td><td>No</td></tr>
+<tr><td>Memory</td><td>High</td><td>Low</td></tr>
+<tr><td>Best when</td><td>You must avoid obstacles</td><td>Stable, distinct landmarks exist</td></tr></table></div>
+<p>Example: a 20 m by 20 m floor with 0.1 m cells has \(200\times200=40000\) cells. Ten landmarks with an ID and two coordinates need only \(10\times3=30\) numbers.</p>
+<p>For now the map is assumed <strong>known and static</strong>.</p>
+
+<h2 id="correct">Predict, then correct</h2>
+<p>The motion model says, "after that command you are probably here, or here, or here". These are <strong>hypotheses</strong>. We do not believe any blindly, because wheels slip. So we ask the sensor: <em>from which hypothesis would I be most likely to see this reading?</em></p>
+<p>That is Bayes' rule:</p>
+\[ P(x\mid z,m)=\frac{P(z\mid x,m)\,P(x)}{P(z)} \]
+<ul>
+<li>\(P(x)\): the prior, the belief before looking.</li>
+<li>\(P(z\mid x,m)\): the <strong>measurement model</strong>, how likely the reading is from pose \(x\) on map \(m\).</li>
+<li>\(P(z)\): the same for every hypothesis, so we just rescale the answers to add to 1.</li>
+<li>\(P(x\mid z,m)\): the corrected belief.</li>
+</ul>
+<h3>Worked example</h3>
+<div class="table-wrap"><table class="papers"><tr><th>Place</th><th>L2</th><th>L3</th><th>L4</th></tr>
+<tr><td>Predicted by motion</td><td>0.8</td><td>0.1</td><td>0.1</td></tr>
+<tr><td>Sensor likelihood</td><td>0.2</td><td>0.7</td><td>0.1</td></tr>
+<tr><td>Product</td><td>0.16</td><td>0.07</td><td>0.01</td></tr>
+<tr><td>Normalised</td><td>0.667</td><td>0.292</td><td>0.042</td></tr></table></div>
+<p>The products add to \(0.24\), so we divide each by \(0.24\). L2 is still first, but the sensor has lowered it from 0.8 and raised L3. Nothing is thrown away. All hypotheses stay in memory for the next step.</p>
+<div class="bm-note">The professor stressed this cycle: the motion model serves the predict step, the sensor model serves the correct (update) step, and the two repeat in a loop.</div>
+<p>A natural question: why predict at all, why not just use the sensor? Because a sensor can be blocked, noisy or faulty, and many places look alike. For a mobile robot we keep both sources.</p>
+
+<h2 id="beam-intro">A first look at the beam model</h2>
+<p>A LiDAR sends many beams. Each comes back with a <strong>measured</strong> range \(z\). Using the map and a guessed pose, we can also work out the <strong>expected</strong> range \(z^*\). The mismatch \(z-z^*\) tells us how good the guess is. A beam that hits nothing returns the maximum range \(z_{max}\).</p>
+<p>A reading can go four ways: a correct <em>hit</em>, an unexpected <em>short</em> reading (someone walked in), a <em>max</em> reading (nothing detected) or a <em>random</em> value (unexplained). The next lesson turns these into formulas.</p>
+<h3>Collecting data in simulation</h3>
+<p>Where does training data come from? Let a simulated robot move for a few thousand steps and record the state, the next state and the distances (a <strong>rollout</strong>). Then add a little Gaussian (bell-curve) noise so it looks like the real, messy world.</p>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>Classify: wheel encoder, camera, IMU, LiDAR.</summary><p>Encoder and IMU are proprioceptive. Camera and LiDAR are exteroceptive.</p></details>
+<details><summary>An ultrasonic echo returns after 12 ms. How far is the object? Take 343 m/s.</summary><p>\(d=343\times0.012/2\approx2.06\) m.</p></details>
+<details><summary>Which map type would you choose for a robot that must drive around moving boxes, and why?</summary><p>Location-based (grid), because it records which space is free or blocked. A feature map says nothing about free space.</p></details>
+<details><summary>Why is one sensor not enough?</summary><p>Each has blind spots and failure cases (lighting, fog, indoor GPS, faults). Fusion lets one cover another and reduces uncertainty.</p></details>
+<details><summary>Two poses have priors 0.5 and 0.5, and likelihoods 0.9 and 0.3. Find the posteriors.</summary><p>Products \(0.45\) and \(0.15\), sum \(0.6\). Posteriors \(0.75\) and \(0.25\).</p></details>
+<details><summary>What is the difference between the robot frame and the global frame?</summary><p>The robot frame is centred on the robot and moves with it. The global frame is fixed to the map. Readings must be transformed from robot to global before comparing with the map.</p></details>
+<details><summary>Which step does the sensor model belong to?</summary><p>The correction (measurement update) step.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Proprioceptive senses the robot; exteroceptive senses the world.</li>
+<li>Time of flight: \(d=vt/2\).</li>
+<li>Triangulation: \(d=B\tan\beta\) (angle measured at the detector from the baseline).</li>
+<li>Stereo: \(Z=fB/\delta\).</li>
+<li>Minimal mobile state: pose \((x,y,\theta)\).</li>
+<li>\(z_t\) measurement, \(u_t\) control, \(m\) map.</li>
+<li>Location map: cells, costly, shows free space. Feature map: landmarks, cheap.</li>
+<li>Motion model predicts; sensor model corrects.</li>
+<li>\(P(x\mid z,m)\propto P(z\mid x,m)\,P(x)\).</li>
+<li>Four beam outcomes: hit, short, max, random.</li>
+</ul></section>

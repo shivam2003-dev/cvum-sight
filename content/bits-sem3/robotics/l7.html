@@ -1,0 +1,135 @@
+<!-- title: Monte Carlo localization and its variants -->
+<!-- summary: Particle filter localization step by step, then augmented and mixture MCL, rejecting bad sensor readings and choosing between grid and particles. -->
+<p class="bm-tldr">Instead of a probability for every cell, keep a handful of guesses and let the good ones survive. We work the numbers, then fix the weak spots.</p>
+
+<h2 id="idea">Why particles?</h2>
+<p>A warehouse with identical shelves gives several equally good answers to "where am I?". One Gaussian cannot hold that. A grid can, but fine grids are expensive. So we use samples.</p>
+<p>A <strong>particle</strong> (also: sample, hypothesis) is one possible pose of the robot. Imagine sending scouts to many spots. Scouts whose view matches what the robot sees get more trust.</p>
+<p>This is the <strong>particle filter</strong> for localization, called <strong>Monte Carlo Localization (MCL)</strong>. "Monte Carlo" means estimating something by random sampling.</p>
+\[ bel(x_t)\approx\{(x_t^{i},w_t^{i})\}_{i=1}^{M} \]
+<p>\(x_t^i\) is particle \(i\), \(w_t^i\) its weight and \(M\) the number of particles. Example: with \(M=4\) and no information yet, each weight is \(1/4=0.25\).</p>
+<h3>The cycle</h3>
+<ol>
+<li><strong>Initialise</strong> \(M\) particles with equal belief.</li>
+<li><strong>Predict:</strong> move every particle with the motion model.</li>
+<li><strong>Measure and weigh:</strong> compare each particle's expected reading with the real one.</li>
+<li><strong>Normalise</strong> so the weights add to 1.</li>
+<li><strong>Resample:</strong> copy good particles, drop poor ones, keep the count at \(M\).</li>
+<li>Repeat.</li>
+</ol>
+<div class="diagram-container"><svg viewBox="0 0 680 180">
+<g font-family="'Kalam', cursive" fill="#1a1a1a" font-size="17" text-anchor="middle">
+<g fill="#fffdf0" stroke="#b8860b"><rect x="10" y="50" width="140" height="55" rx="10"/><rect x="185" y="50" width="140" height="55" rx="10"/><rect x="360" y="50" width="140" height="55" rx="10"/><rect x="535" y="50" width="135" height="55" rx="10"/></g>
+<text x="80" y="83">Predict</text><text x="255" y="83">Weigh</text><text x="430" y="83">Normalise</text><text x="602" y="83">Resample</text>
+<path d="M150 77 L185 77 M325 77 L360 77 M500 77 L535 77 M602 105 L602 140 L80 140 L80 105" stroke="#888880" stroke-width="2" fill="none"/>
+<text x="340" y="165" fill="#444444">next time step</text><text x="340" y="30" fill="#444444">start: M particles, equal belief</text>
+</g></svg><p class="diagram-label">Fig 1 — the MCL loop</p></div>
+
+<h2 id="example">Worked example: one full iteration</h2>
+<p>A flat 5 × 5 area (not a grid). One landmark at \((4,4)\). Command: move 1 m east. The range sensor reads \(z=5\) m. Noise value \(\sigma^2=0.5\). Four particles, each with belief 0.25.</p>
+<p><strong>Predict.</strong> Add 1 to every \(x\). This simple model ignores noise.</p>
+<p><strong>Expected reading.</strong> For each moved particle, find the distance to the landmark (<strong>Euclidean distance</strong>):</p>
+\[ \hat z=\sqrt{(4-x)^2+(4-y)^2} \]
+<p>For \((2,1)\): \(\sqrt{4+9}=3.61\).</p>
+<p><strong>Weigh.</strong> Use the Gaussian shape, keeping only the exponent:</p>
+\[ w=e^{-\frac{(z-\hat z)^2}{2\sigma^2}} \]
+<p>Small error gives a big weight. For P1: \(e^{-(5-3.61)^2/(2\times0.5)}=e^{-1.94}=0.14\).</p>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Start</th><th>Moved</th><th>\(\hat z\)</th><th>Weight</th><th>Normalised</th></tr>
+<tr><td>P1</td><td>(1,1)</td><td>(2,1)</td><td>3.61</td><td>0.143</td><td>0.881</td></tr>
+<tr><td>P2</td><td>(2,2)</td><td>(3,2)</td><td>2.24</td><td>0.0005</td><td>0.003</td></tr>
+<tr><td>P3</td><td>(3,1)</td><td>(4,1)</td><td>3.00</td><td>0.018</td><td>0.113</td></tr>
+<tr><td>P4</td><td>(1,3)</td><td>(2,3)</td><td>2.24</td><td>0.0005</td><td>0.003</td></tr></table></div>
+<p>The raw weights add to about 0.162. Divide each by that sum. Until you normalise, the weights are not a belief. (Rounded class figures give about 0.88 for P1.)</p>
+<p><strong>Resample</strong> with a <strong>roulette wheel</strong>, as in genetic algorithms: each particle gets a slice as big as its weight, and we spin \(M=4\) times. P1 owns 88% of the wheel, so it will likely be copied several times. A possible new set is \((2,1), (4,1), (4,1), (2,1)\), all with weight 0.25 again. The simplest pose estimate is the average, here \((3,1)\).</p>
+<p>Keep going until a fixed number of iterations, or until the particles agree.</p>
+<h3>How many particles really count?</h3>
+\[ N_{eff}=\frac{1}{\sum_i \tilde w_i^2} \]
+<p>\(\tilde w_i\) are normalised weights. Here \(N_{eff}=1/(0.881^2+0.113^2+2\times0.003^2)=1.27\). Only about one particle out of four is doing useful work.</p>
+<div class="bm-note">Class marked grid localization and MCL as the two core methods to practise numericals on for the exam. For the later versions, understand why each one was built rather than memorising its arithmetic.</div>
+
+<h2 id="choose">Grid or Monte Carlo?</h2>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Grid</th><th>MCL</th></tr>
+<tr><td>Belief</td><td>Probability per cell</td><td>Set of particles</td></tr>
+<tr><td>Accuracy set by</td><td>Cell size</td><td>Number of particles</td></tr>
+<tr><td>Cost grows with</td><td>Finer cells</td><td>More particles</td></tr>
+<tr><td>Easy to inspect?</td><td>Yes, a probability map</td><td>Less explicit</td></tr></table></div>
+<p>Ask four questions: How big is the state space? What resolution is needed? How much computing power is there? How must the uncertainty be shown?</p>
+<div class="bm-note">A sample question from class: a warehouse robot in a 10 m × 10 m test area, moderate resolution is fine, computing is limited, and the belief must be easy to inspect. The expected answer is grid localization, with reasons: small space (about 100 cells at 1 m), moderate resolution, and a belief you can read cell by cell. Write the reasons, not just the name.</div>
+
+<h2 id="problems">Two weak spots of plain MCL</h2>
+<p><strong>Kidnapped robot.</strong> Suppose all particles have gathered in one corner and someone moves the robot. Every particle now explains the reading badly. Resampling only copies existing particles, so none can appear at the new place.</p>
+<p><strong>Particle impoverishment.</strong> Each round keeps the best of the previous round. Diversity shrinks. If the crowd settled on a wrong place, it stays wrong. Think of a meeting where only one opinion is left.</p>
+
+<h2 id="augmented">Augmented MCL: inject random particles</h2>
+<p>A student usually scores 90, and suddenly scores 30. The long-term average is high but the recent one dropped, so something is wrong. Augmented MCL watches the same signal in the average particle weight.</p>
+\[ w_{avg}=\frac1M\sum_{i=1}^{M}w^i \]
+\[ \begin{aligned}w_{slow}&amp;=(1-\alpha_{slow})\,w_{slow}\\ &amp;\quad+\alpha_{slow}\,w_{avg}\end{aligned} \]
+\[ \begin{aligned}w_{fast}&amp;=(1-\alpha_{fast})\,w_{fast}\\ &amp;\quad+\alpha_{fast}\,w_{avg}\end{aligned} \]
+\[ p_{rand}=\max\left(0,\;1-\frac{w_{fast}}{w_{slow}}\right) \]
+<p>\(w_{slow}\) is long-term memory, \(w_{fast}\) short-term memory, and \(\alpha_{fast}&gt;\alpha_{slow}\) set how quickly each reacts. They use raw (not normalised) weights and are kept for the whole set, not per particle. MCL acts as a swarm, so one odd particle should not decide.</p>
+<p>\(p_{rand}\) is the chance of putting a random pose instead of copying one, much like \(\epsilon\) in epsilon-greedy. If recent is better than long-term, the ratio is above 1 and \(\max\) sets the chance to 0, since a probability cannot be negative.</p>
+<h3>Numbers</h3>
+<p>\(\alpha_{fast}=0.5\), \(\alpha_{slow}=0.1\). Assume old \(w_{fast}=0.5\), \(w_{slow}=0.9\). Raw weights: 0.14, 0.0005, 0.018, 0.0005.</p>
+\[ w_{avg}=\frac{0.159}{4}=0.0398 \]
+\[ w_{slow}=0.9(0.9)+0.1(0.0398)=0.814 \]
+\[ w_{fast}=0.5(0.5)+0.5(0.0398)=0.270 \]
+\[ p_{rand}=1-\frac{0.270}{0.814}=0.67 \]
+<p>So each new particle is random with probability 0.67. With four particles, keep about one good copy (P1) and draw about three random ones.</p>
+
+<h2 id="mixture">Mixture (dual) MCL: let the sensor propose</h2>
+<p>In a huge warehouse a random particle rarely lands near the robot. Why not use the reading to place some particles? A range of 5 m to \((4,4)\) means the robot is near a circle:</p>
+\[ (x-4)^2+(y-4)^2\approx25 \]
+<p>We put P1 at \((0.5,0.5)\), whose distance is 4.95 m. It is <strong>sensor-driven</strong>. The motion model is applied only to the other three; P1 stays where the sensor put it. Its weight is \(e^{-0.05^2}\approx0.997\) and after normalising about 0.98.</p>
+<p>The catch: if the sensor is wrong or very noisy, this "good" particle misleads everything, and resampling copies it again and again. Three fixes:</p>
+<ol>
+<li><strong>Learn the balance</strong> between sensor-driven and motion-driven particles with ML.</li>
+<li><strong>Combine with augmented MCL.</strong> Raw weights 0.995, 0.0005, 0.018, 0.0005 (class figures) give \(w_{avg}=0.2535\), \(w_{fast}=0.377\), \(w_{slow}=0.835\) and \(p_{rand}=0.55\). About two of four particles become random.</li>
+<li><strong>Mixture ratio pools.</strong> Keep two pools. With ratio \(\phi=0.25\), take \(\phi M=1\) particle from the sensor pool and \((1-\phi)M=3\) from the motion pool.</li>
+</ol>
+
+<h2 id="preprocess">Rejecting surprising measurements</h2>
+<p>Recall the beam sensor model has four causes for a reading: <strong>hit</strong> (the mapped object), <strong>short</strong> (something passed in front), <strong>max</strong> (nothing returned) and <strong>random</strong>. A bad reading should not be used for weighting.</p>
+<h3>Example</h3>
+<p>One-dimensional world, landmarks at 3 m and 6 m. Three particles move to 0, 1 and 3. Each expects to see a landmark 3, 2 and 3 m ahead. The sensor reads only 0.5 m. It looks short, but we should show it with numbers using Bayes' rule:</p>
+\[ P(c\mid z)=\frac{P(z\mid c)\,P(c)}{\sum_{c'}P(z\mid c')\,P(c')} \]
+<p>\(c\) is the cause and \(P(c)\) its mixture weight, learned from calibration (for example with the EM algorithm).</p>
+<div class="table-wrap"><table class="papers"><tr><th>Cause</th><th>\(P(c)\)</th><th>\(P(z{=}0.5\mid c)\)</th><th>Product</th></tr>
+<tr><td>Hit</td><td>0.8</td><td>0.01</td><td>0.008</td></tr>
+<tr><td>Short</td><td>0.1</td><td>0.95</td><td>0.095</td></tr>
+<tr><td>Max</td><td>0.05</td><td>0.01</td><td>0.0005</td></tr>
+<tr><td>Random</td><td>0.05</td><td>0.2</td><td>0.01</td></tr></table></div>
+<p>The products add to 0.1135. So</p>
+\[ P(\text{short}\mid z)=\frac{0.095}{0.1135}=0.84 \]
+<p>The rejection threshold is \(\chi=0.5\). Since \(0.84&gt;0.5\), <strong>reject</strong> the reading. Skip weighting and resampling this round and keep the same particles. The particle belief (1/3 each) is the same for all, so it cancels.</p>
+<p>In general, add up over all particles the chance of each cause. Let \(p\) be the "unexpected" part and \(q\) the total; reject when \(p/q\) exceeds \(\chi\). The same trick can be adapted to grid localization.</p>
+
+<h2 id="summary">All versions side by side</h2>
+<div class="table-wrap"><table class="papers"><tr><th>Version</th><th>What it adds</th><th>Problem it solves</th></tr>
+<tr><td>Basic (naive) MCL</td><td>Predict, weigh, resample</td><td>Multi-peak belief without a grid</td></tr>
+<tr><td>Augmented</td><td>Random particles by \(p_{rand}\)</td><td>Kidnapping, impoverishment</td></tr>
+<tr><td>Mixture (dual)</td><td>Particles drawn from the sensor</td><td>Poor random guesses, slow convergence</td></tr>
+<tr><td>Measurement rejection</td><td>Test each reading first</td><td>Short, max or random readings</td></tr></table></div>
+<div class="bm-note">About the mid-semester: the class pointed to the sample question paper on the course portal as the exact pattern, and said the syllabus runs up to occupancy grid mapping in the next session.</div>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>Why do we resample, and what stays the same?</summary><p>To spend particles on likely places. The number of particles stays \(M\), and weights reset to \(1/M\).</p></details>
+<details><summary>Real reading 4 m, expected 3 m, variance 0.5. Weight (exponent only)?</summary><p>\(e^{-1/(2\times0.5)}=e^{-1}=0.37\).</p></details>
+<details><summary>Raw weights 0.2, 0.6, 0.2. Normalised weights and N_eff?</summary><p>They already add to 1. \(N_{eff}=1/(0.04+0.36+0.04)=2.27\).</p></details>
+<details><summary>w_fast = 0.3, w_slow = 0.6. What share of random particles? And if w_fast = 0.7?</summary><p>\(1-0.5=0.5\). With 0.7 the value is negative, so \(p_{rand}=0\).</p></details>
+<details><summary>Why can plain MCL not recover from kidnapping?</summary><p>Resampling only copies existing particles, and none is near the new pose.</p></details>
+<details><summary>What is the risk in mixture MCL?</summary><p>A wrong sensor reading creates a particle with a very high weight that takes over. Mix in random particles or limit its share.</p></details>
+<details><summary>Large open warehouse, unknown start, robot may be carried. Which method?</summary><p>Augmented MCL: particles avoid a huge fine grid and random injection allows recovery.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Particle = one possible pose.</li>
+<li>Predict, weigh, normalise, resample, repeat.</li>
+<li>\(w\propto p(z_t\mid x_t^i)\); exponent form \(e^{-(z-\hat z)^2/(2\sigma^2)}\).</li>
+<li>Roulette wheel: slice size = normalised weight.</li>
+<li>\(N_{eff}=1/\sum\tilde w^2\).</li>
+<li>Plain MCL fails on kidnapping and impoverishment.</li>
+<li>\(w_{slow},w_{fast}\) track average raw weight.</li>
+<li>\(p_{rand}=\max(0,1-w_{fast}/w_{slow})\).</li>
+<li>Mixture MCL samples some particles from the sensor.</li>
+<li>Reject a reading when the unexpected-cause probability is above \(\chi\).</li>
+<li>Grid for small, explainable cases; MCL for large or ambiguous ones.</li>
+</ul></section>

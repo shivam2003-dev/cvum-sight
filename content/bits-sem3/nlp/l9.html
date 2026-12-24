@@ -1,0 +1,131 @@
+<!-- title: Webinars: Spell and grammar correction, and RAG in practice -->
+<!-- summary: Both NLP webinars in one place: a hand-built spell checker, neural grammar correction, and naive, agentic and graph RAG, marked exam or extra. -->
+<p class="bm-tldr">Two hands-on webinars. The first builds a spell checker and grammar correctors. The second builds RAG, from a simple pipeline to agents and a knowledge graph.</p>
+
+<h2 id="map">Exam or extra?</h2>
+<p>Each topic has a tag. <strong>Exam</strong> means the idea belongs to the course theory, so learn it. <strong>Extra</strong> means lab or coding detail, so read it once. The tags are our own judgement from the course topics and past papers on this site, not an official list.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Topic</th><th>Tag</th></tr>
+<tr><td>Edit distance, candidate generation, ranking candidates</td><td>Exam</td></tr>
+<tr><td>Domain dictionaries, cost of edit distance 2</td><td>Exam</td></tr>
+<tr><td>Encoder-decoder idea for grammar correction</td><td>Exam (idea only)</td></tr>
+<tr><td>Chunking, embeddings, cosine similarity, grounded prompt</td><td>Exam</td></tr>
+<tr><td>Naive vs agentic vs graph RAG</td><td>Exam</td></tr>
+<tr><td>Virtual lab, Ollama commands, Keras code, API keys, Neo4j setup</td><td>Extra</td></tr>
+</table></div>
+
+<h2 id="spell">Webinar 1: a spell checker from scratch (Exam)</h2>
+<p>Think of a friend who reads "teh" and knows you meant "the". The program does this in three steps: check the word against a <strong>dictionary</strong> (a list of valid words), create many near-by words, then rank the real ones.</p>
+<h3>Step 1: the dictionary</h3>
+<p>The lab used a large English text file and counted how often each word appears. A small built-in word list was the backup if the file was missing. Words are stored in a <em>set</em>, because looking something up in a set is fast and there are no repeats.</p>
+<h3>Step 2: candidates</h3>
+<p><strong>Edit distance</strong> is the number of small changes needed to turn one word into another. The four changes used here are:</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Edit</th><th>Meaning</th><th>Example fix</th></tr>
+<tr><td>Delete</td><td>remove a letter</td><td>appple to apple</td></tr>
+<tr><td>Transpose</td><td>swap two neighbouring letters</td><td>teh to the</td></tr>
+<tr><td>Replace</td><td>change one letter</td><td>aplle to apple</td></tr>
+<tr><td>Insert</td><td>add a letter</td><td>aple to apple</td></tr>
+</table></div>
+<p>For a word of \(n\) letters and 26 letters in the alphabet, the number of strings generated (before removing repeats) is</p>
+\[ N_1 = \underbrace{n}_{\text{delete}} + \underbrace{(n-1)}_{\text{swap}} + \underbrace{26n}_{\text{replace}} + \underbrace{26(n+1)}_{\text{insert}} = 54n+25 \]
+<p>For a 4-letter word, \(N_1 = 241\), and a little fewer after removing repeats. Edit distance 2 applies the same function to every one of those results, so the work grows roughly as \(N_1^2\), here tens of thousands. So try distance 1 first, and go to distance 2 only if nothing is found. Small mistakes are also more likely than big ones.</p>
+<h3>Step 3: ranking</h3>
+<p>Only candidates found in the dictionary survive. Each gets a confidence score made of four parts:</p>
+\[ S = 0.5\,B + 0.2\,F + 0.2\,L + 0.1\,O \]
+<ul>
+<li>\(B = \frac{1}{d+1}\): base score, where \(d\) is the edit distance.</li>
+<li>\(F\): frequency score (word count divided by 100 in the lab).</li>
+<li>\(L = \frac{1}{\Delta+1}\): length score, where \(\Delta\) is the difference in length.</li>
+<li>\(O\): shared distinct letters divided by the longer word length.</li>
+</ul>
+<p><strong>Example:</strong> typed "wrld", candidate "world", and suppose \(F=0.6\). Then \(d=1\) so \(B=0.5\). \(\Delta=1\) so \(L=0.5\). Four of five letters are shared, so \(O=0.8\).</p>
+\[ S = 0.25 + 0.12 + 0.10 + 0.08 = 0.55 \]
+<p>The lab also allowed partial matches: if one word sits inside the other and they are more than 60% similar, the score is the similarity times 0.3.</p>
+<div class="bm-note">The presenter said the weights 0.5, 0.2, 0.2, 0.1 were chosen by intuition. You may change them. In an exam, explain <em>why</em> a factor matters, not these exact numbers.</div>
+<p><strong>Domain dictionaries matter.</strong> A bank or an AI course has its own words. A custom list gives better corrections and keeps private documents away from outside APIs. The weak spot: a correct word missing from the list can never be suggested.</p>
+
+<h2 id="grammar">Webinar 1: grammar correction with neural networks</h2>
+<p>A spell checker looks at words one by one. Grammar needs the whole sentence. The data was pairs: a wrong sentence and its corrected form.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Model</th><th>How it works</th><th>Tag</th></tr>
+<tr><td>Stacked LSTM</td><td>Embedding of size 50, three LSTM layers, softmax over the vocabulary at every position. LSTM is a neural network that reads words in order and remembers useful context.</td><td>Extra</td></tr>
+<tr><td>Encoder-decoder</td><td>The encoder reads the wrong sentence into its hidden and cell states. The decoder starts from them and writes the correct sentence.</td><td>Exam (idea)</td></tr>
+<tr><td>LLM prompt</td><td>Ask a large language model to fix the text.</td><td>Exam (idea)</td></tr>
+</table></div>
+<p>Preparation steps: lowercase, remove extra spaces and odd symbols, turn words into numbers (<strong>tokenising</strong>), then add zeros at the end so all sentences have equal length (<strong>padding</strong>). For example, [4, 9] padded to length 4 is [4, 9, 0, 0].</p>
+<p>The second model used <strong>GloVe</strong> vectors: ready-made word vectors of size 200, kept frozen during training. (The "6B" in the name means they were learned from 6 billion words of text, not that there are 6 billion vectors.) The loss was sparse categorical cross-entropy, which punishes the model for giving low probability to the right word. With only 20 epochs, outputs were weak. That was expected in a demo.</p>
+
+<h2 id="rag">Webinar 2: the RAG pipeline (Exam)</h2>
+<p><strong>RAG</strong> (Retrieval-Augmented Generation) is an open-book exam for an LLM. First fetch the right pages, then answer from them. This reduces <strong>hallucination</strong>, which means confident made-up answers.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 190">
+<rect x="8" y="20" width="140" height="50" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="78" y="50" text-anchor="middle" font-family="'Kalam', cursive" font-size="15" fill="#1a1a1a">Documents</text>
+<rect x="180" y="20" width="140" height="50" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="250" y="50" text-anchor="middle" font-family="'Kalam', cursive" font-size="15" fill="#1a1a1a">Chunks</text>
+<rect x="352" y="20" width="140" height="50" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="422" y="50" text-anchor="middle" font-family="'Kalam', cursive" font-size="15" fill="#1a1a1a">Embeddings</text>
+<rect x="352" y="115" width="140" height="50" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="422" y="145" text-anchor="middle" font-family="'Kalam', cursive" font-size="15" fill="#1a1a1a">Top 3 chunks</text>
+<rect x="532" y="115" width="140" height="50" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="602" y="145" text-anchor="middle" font-family="'Kalam', cursive" font-size="15" fill="#1a1a1a">LLM answer</text>
+<rect x="180" y="115" width="140" height="50" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="250" y="145" text-anchor="middle" font-family="'Kalam', cursive" font-size="15" fill="#1a1a1a">Question vector</text>
+<path d="M148 45H178M320 45H350M422 70V113M320 140H350M492 140H530" stroke="#b8860b" stroke-width="2" fill="none"/>
+</svg><p class="diagram-label">Fig 1 — Index the documents once, then match each question against them</p></div>
+<p>An <strong>embedding</strong> is a list of numbers that stands for meaning. The question must use the <em>same</em> embedding model as the chunks. Closeness is measured with <strong>cosine similarity</strong>:</p>
+\[ \cos(q,c) = \frac{q\cdot c}{\lVert q\rVert\,\lVert c\rVert} \]
+<p>Here \(q\) is the question vector and \(c\) a chunk vector. With \(q=(1,1)\) and \(c=(1,0)\): \(\cos = \frac{1}{\sqrt{2}\times 1} \approx 0.71\). Higher means closer.</p>
+<p>Demo numbers: three policy PDFs, 9 pages, chunk size 650 characters with 120 overlap, giving 18 chunks. The overlap stops a sentence's context being cut in half. Each chunk became 768 numbers, so the store was \(18 \times 768\). The models ran locally with Ollama (a Qwen 2.5 model to answer, nomic-embed-text to embed), so no internet was needed once downloaded.</p>
+<p>The prompt told the model to use <em>only</em> the given context, and to say so if the answer is not there.</p>
+<div class="bm-note">The presenter stressed that the prompt sets what the application is and keeps the model from answering outside the documents. Also, chunk overlap is important for context.</div>
+
+<h2 id="agentic">Webinar 2: agentic RAG (Exam)</h2>
+<p><strong>Naive RAG</strong> follows one fixed path: search everything, take the top chunks. Ask "How many books can I borrow <em>and</em> how early should I reach the exam hall?" and one half may take all the top slots, leaving the other half unanswered.</p>
+<p><strong>Agentic RAG</strong> works like a team lead with specialists:</p>
+<ul>
+<li>A <strong>planner agent</strong> (an LLM) reads the question and picks the right agents. It was given examples (<em>few-shot</em>) and returns the agent name and the reason.</li>
+<li><strong>Specialist agents</strong> (attendance, library, examination) each search only their own documents.</li>
+<li>Their answers are combined into one reply.</li>
+</ul>
+<p>The model also applied a rule found in the text. For "I attended 34 of 40 classes":</p>
+\[ \text{attendance} = \frac{34}{40}\times 100 = 85\% \]
+<p>The policy needed 85%, so the student just qualifies. LLMs can slip in arithmetic, so real systems should check such numbers in code.</p>
+<p>When to use which: a small corpus and one kind of question suits naive RAG. Many tasks and a large corpus justify agents, which cost more LLM calls.</p>
+<p>The demo also swapped local models for the Gemini API. Its embeddings had 3,072 numbers. Longer vectors can hold finer meaning, but cost more storage and compute.</p>
+
+<h2 id="graph">Webinar 2: graph RAG (Exam)</h2>
+<p>Plain embeddings are weak at relationships: who is linked to whom, and how. A <strong>knowledge graph</strong> stores <strong>nodes</strong> (things) and <strong>edges</strong> (named relations), such as Person -ACTED_IN&rarr; Movie.</p>
+<ul>
+<li>The demo used a ready Neo4j movie graph: 171 nodes, 253 relationships.</li>
+<li>Neo4j is queried with <strong>Cypher</strong>, for example <code>MATCH (m:Movie) RETURN m LIMIT 25</code>. (SPARQL is a different language, used for RDF graphs.)</li>
+<li>Each movie node got an embedding property that captures its context.</li>
+<li>The question is embedded the same way, matched by cosine similarity, and the retrieved facts go to the LLM.</li>
+</ul>
+<p>To build your own graph from a CSV or text, first decide which columns or words are entities and which are relations. In big firms, specialists called ontologists design this.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th></th><th>Naive RAG</th><th>Agentic RAG</th><th>Graph RAG</th></tr>
+<tr><td>Retrieval</td><td>one fixed search</td><td>planner routes to agents</td><td>graph nodes and relations</td></tr>
+<tr><td>Best for</td><td>simple questions</td><td>compound questions</td><td>relationship questions</td></tr>
+<tr><td>Cost</td><td>low</td><td>more LLM calls</td><td>graph building effort</td></tr>
+</table></div>
+
+<h2 id="practical">Storage and memory (Extra)</h2>
+<p>The demo kept vectors in a NumPy array, which vanishes when the notebook stops. Real systems use a vector store such as ChromaDB or FAISS. Follow-up questions need <strong>conversation memory</strong>. A library such as LangChain keeps it while the program runs. In production, the application layer should manage and save the context.</p>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>Name the four single edits used to create spelling candidates.</summary><p>Delete, transpose (swap neighbours), replace and insert.</p></details>
+<details><summary>How many raw edit-1 strings does a 5-letter word give?</summary><p>\(54\times5+25 = 295\).</p></details>
+<details><summary>Why try edit distance 1 before distance 2?</summary><p>One mistake is more likely than two, and distance 2 costs roughly the square as much.</p></details>
+<details><summary>Give two reasons for a custom dictionary.</summary><p>It knows domain words, and confidential text need not leave the organisation.</p></details>
+<details><summary>Why use chunk overlap?</summary><p>So that meaning crossing a chunk boundary is not lost.</p></details>
+<details><summary>What limitation of naive RAG does agentic RAG fix?</summary><p>A compound question may retrieve chunks for only one part. A planner sends each part to its own specialist.</p></details>
+<details><summary>Why add a knowledge graph to RAG?</summary><p>It stores relationships explicitly, so questions linking several entities can be answered reliably.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Spell check: dictionary, candidates, ranking.</li>
+<li>Four edits: delete, transpose, replace, insert.</li>
+<li>Raw edit-1 strings: \(54n+25\). Edit 2 is about the square.</li>
+<li>Ranking can mix edit distance, frequency, length and letter overlap.</li>
+<li>Encoder reads, decoder writes.</li>
+<li>Tokenise, then pad.</li>
+<li>RAG: chunk, embed, retrieve, prompt, generate.</li>
+<li>Same embedding model for documents and questions.</li>
+<li>\(\cos(q,c)=\frac{q\cdot c}{\lVert q\rVert\lVert c\rVert}\)</li>
+<li>Agentic RAG: planner plus specialists plus combine.</li>
+<li>Graph RAG: nodes and edges for relationship questions.</li>
+</ul></section>

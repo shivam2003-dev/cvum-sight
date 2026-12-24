@@ -115,8 +115,27 @@ for key, hub, prefix, name, code, blurb in COURSES:
     main = f"""<p class="meta"><a href="/bits/" style="color:var(--ink-faint);text-decoration:none">&larr; BITS subjects</a></p>
 <section><p class="meta">// BITS · SEMESTER 3 · {code}</p><h1>{name}.</h1><p class="excerpt">{blurb}</p>
 <div class="bm-note"><strong>4-day plan.</strong> Read the lessons in order, answer each self-check before opening it, then use only the revision sheet on the last day.</div></section>
+<p><a href="/bits/sem3-exam-notes.html"><strong>Read the exam notes first &rarr;</strong></a></p>
 <hr class="rule"><section class="series-index"><div class="post-grid">{cards}</div></section>"""
     if paper_cards:
         main += f'<section class="series-index"><p class="meta">SOLVED PAPERS</p><div class="post-grid">{paper_cards}</div></section>'
     (OUT / f"{hub}.html").write_text(page(f"{name} — BITS Semester 3", main, False))
     print(name, len(lessons), "lessons", len(papers), "papers")
+
+
+notes = SRC / "exam-notes.html"
+if notes.exists():
+    (OUT / "sem3-exam-notes.html").write_text(page("Exam notes: BITS Semester 3", article("/bits/", "BITS subjects", "Semester 3: what to keep in mind for the exam.", notes.read_text(), '<a href="/bits/">&larr; BITS subjects</a>'), True))
+
+# keep the semester 3 pages listed in the sitemap
+sitemap = ROOT / "site" / "sitemap.xml"
+xml = sitemap.read_text()
+base = re.search(r"<loc>(https://[^/<]+)", xml).group(1)
+prefixes = tuple(c[2] + "-" for c in COURSES)
+hubs = [c[1] for c in COURSES] + ["sem3-exam-notes"]
+for f in sorted(OUT.glob("*.html")):
+    if f.stem.startswith(prefixes) or f.stem in hubs:
+        url = f"{base}/bits/{f.stem}"
+        if f"<loc>{url}</loc>" not in xml:
+            xml = xml.replace("</urlset>", f"  <url><loc>{url}</loc></url>\n</urlset>")
+sitemap.write_text(xml)

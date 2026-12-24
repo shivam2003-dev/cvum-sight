@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>State estimation and the discrete Bayes filter — AI and ML for Robotics — cvam.sight</title>
+<link rel="stylesheet" href="../style.css?v=90">
+<link rel="stylesheet" href="../discover-tree.css?v=1">
+<script src="/theme-init.js?v=9"></script>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre','code']}};</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>.bm-tldr{border-left:3px solid #f0c040;padding:6px 0 6px 14px;margin:0 0 22px;color:var(--ink-faint)}.bm-note{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:14px 16px;margin:20px 0;background:rgba(201,100,66,.07)}h2{scroll-margin-top:20px;margin-top:38px}h3{margin-top:24px}.cram{border:1.5px solid #f0c040;border-radius:9px;padding:4px 18px 14px;margin:36px 0}table.papers{width:100%;border-collapse:collapse;margin:16px 0}table.papers th,table.papers td{border:1px solid var(--rule,#d8cfb8);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}table.papers th{background:rgba(148,138,120,.10)}.table-wrap{overflow-x:auto}details{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 14px;margin:10px 0}summary{cursor:pointer;font-weight:700}.diagram-container svg{max-width:100%;height:auto}mjx-container{font-size:108%!important}mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;padding:14px 12px;margin:18px 0!important;border-left:3px solid #f0c040;border-radius:6px;background:rgba(240,192,64,.09)}li mjx-container,td mjx-container{max-width:100%}.question{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 16px;margin:14px 0;background:rgba(148,138,120,.08)}</style>
+</head>
+<body class="discover-resource-detail discover-bits-page">
+<div class="progress-bar"></div>
+<div class="layout has-toc">
+<aside class="sidebar"><a href="../index.html" class="logo"><span class="dot"></span> cvam.sight</a><p class="sidebar-sub">blog from a devops + ml apprentice</p><nav><a href="../index.html">Home</a><a href="../series.html">Series</a><a href="../ai-native.html">AI Native</a><a href="../revision-notes.html">Revision Notes</a><a href="../archive.html">Archive</a><a href="../paperjuice.html">Paper Juice</a><a href="../discover.html" class="active">Discover</a><a href="../about.html">About</a></nav><div class="sidebar-footer"><p class="sidebar-stat" id="site-readers"></p><a href="https://www.linkedin.com/in/shivam-kumar2003/" target="_blank">LinkedIn</a><a href="mailto:shivam.sk2003@gmail.com">Email</a></div></aside>
+<div class="page">
+<article><div class="post-header"><p class="meta"><a href="/bits/ai-ml-robotics.html" style="color:var(--ink-faint);text-decoration:none">&larr; AI and ML for Robotics</a></p><h1>State estimation and the discrete Bayes filter</h1></div>
+<div class="post-body"><p class="bm-tldr">The robot never sees its true state. It keeps a belief, predicts it after each command and corrects it after each reading. This lesson makes that loop concrete with numbers.</p>
+
+<h2 id="why">Why estimate at all?</h2>
+<p>Picture a robot vacuum. It starts at its charging dock. It has a stored map and a plan: bedroom, living room, kitchen. It rolls forward 20 cm, looks around and compares what it sees with the map. But the wheels are a bit worn, the sensor is noisy and a new sofa has appeared. So it can never be sure.</p>
+<p>A command to move 1 m east from \((2,4)\) does not put the robot at \((3,4)\). It puts it <em>probably</em> near there. <strong>State estimation</strong> means working out the current state from the history of commands and readings. It matters because correct positions, the waypoints, are what planning is built on.</p>
+<p>If the wheel encoders keep drifting, can the robot still know where it is? Yes, as long as other sensors keep correcting the estimate. That is the whole point of this lesson.</p>
+
+<h2 id="state">What goes into the state</h2>
+<p><strong>Kinematics</strong> describes motion alone: position, velocity, acceleration. <strong>Dynamics</strong> also includes the physics that causes it, such as mass and forces. Two runners at the same speed have the same kinematics, but the one carrying a 20 kg bag has different dynamics. Detailed dynamics is outside this course.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Situation</th><th>State</th></tr>
+<tr><td>Slides only along two axes</td><td>\((x,y)\)</td></tr>
+<tr><td>Flat floor, can turn</td><td>\((x,y,\theta)\)</td></tr>
+<tr><td>Flying or 3D</td><td>\((x,y,z,\phi,\psi,\theta)\)</td></tr></table></div>
+<p>The three angles in 3D are <strong>roll</strong> \(\phi\) (rotation about the nose-to-tail axis), <strong>pitch</strong> \(\psi\) (about the wing-to-wing axis) and <strong>yaw</strong> \(\theta\) (about the vertical axis). Velocities and joint settings can be added. The map is <em>not</em> part of the robot's state here. It is reference data used as evidence.</p>
+<h3>Percepts and controls</h3>
+<p><strong>Perception</strong> is information from sensors. A <strong>control</strong> is a command that changes the world, what RL calls an action. We keep both histories:</p>
+\[ z_{1:t}=z_1,\dots,z_t \qquad u_{1:t}=u_1,\dots,u_t \]
+<p>Why keep history? In a warehouse with identical shelves, one reading cannot tell them apart. "I passed two shelves and then turned right" can.</p>
+
+<h2 id="belief">Belief and the two-step loop</h2>
+<p>The <strong>belief</strong> is the probability of each possible state, given everything so far:</p>
+\[ bel(x_t)=p(x_t\mid z_{1:t},u_{1:t}) \]
+<p>Before looking at the newest reading, it is the <strong>predicted belief</strong>, written with a bar:</p>
+\[ \overline{bel}(x_t)=p(x_t\mid z_{1:t-1},u_{1:t}) \]
+<div class="diagram-container"><svg viewBox="0 0 680 230">
+<g font-family="'Kalam', cursive" font-size="17" text-anchor="middle">
+<rect x="30" y="70" width="160" height="70" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<rect x="260" y="70" width="160" height="70" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<rect x="490" y="70" width="160" height="70" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<text x="110" y="102" fill="#1a1a1a">old belief</text><text x="110" y="125" fill="#444444">where I was</text>
+<text x="340" y="102" fill="#1a1a1a">PREDICT</text><text x="340" y="125" fill="#444444">use the command</text>
+<text x="570" y="102" fill="#1a1a1a">CORRECT</text><text x="570" y="125" fill="#444444">use the reading</text>
+<text x="340" y="212" fill="#1a1a1a">new belief becomes the old belief next step</text>
+</g>
+<g stroke="#888880" stroke-width="2" fill="none"><path d="M190 105 H252"/><path d="M420 105 H482"/><path d="M570 140 V180 H110 V148"/></g>
+<g fill="#888880"><path d="M260 105 l-10 -5 v10 z"/><path d="M490 105 l-10 -5 v10 z"/><path d="M110 140 l-5 10 h10 z"/></g>
+</svg><p class="diagram-label">Fig 1 — the recursive loop</p></div>
+<p>An algorithm that runs this loop is called a <strong>filter</strong>. Like a water filter, it removes some of the dirt, here the uncertainty. The models behind the two steps are:</p>
+\[ x_t=f(x_{t-1},u_t)+w_t \]
+\[ z_t=h(x_t)+v_t \]
+<p>Here \(f\) is the motion model, \(h\) is the measurement model, \(w_t\) is motion noise and \(v_t\) is sensor noise. Example: with \(x_{t-1}=2\), \(u_t=1\) and noise \(w_t=-0.1\), the real position is \(2.9\), not 3.</p>
+
+<h2 id="filters">A family of filters</h2>
+<p>Every filter does predict and correct. They differ only in how they <em>store</em> the belief.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Filter</th><th>Belief stored as</th><th>Use when</th></tr>
+<tr><td>Discrete Bayes / histogram / grid</td><td>A probability per state or cell</td><td>Small, discrete state space</td></tr>
+<tr><td>Kalman filter (KF)</td><td>One Gaussian (mean and covariance)</td><td>Straight-line (linear) models</td></tr>
+<tr><td>Extended or unscented KF</td><td>Approximate Gaussian</td><td>Curved (nonlinear) motion or sensing</td></tr>
+<tr><td>Particle filter</td><td>Many weighted samples</td><td>Several possible places at once</td></tr></table></div>
+<p>A Gaussian is <strong>unimodal</strong> (one peak). A belief with several peaks is <strong>multimodal</strong>. Three scenarios from class:</p>
+<ul>
+<li>Straight corridor, Gaussian uncertainty: Kalman filter.</li>
+<li>Curved path, still one peak: extended Kalman filter.</li>
+<li>Three identical rooms: particle filter. One Gaussian would put its average between rooms, maybe inside a wall.</li>
+</ul>
+<p>A grid works well on a 10×10 map. On a 10000×10000 map it has \(10^8\) cells, which is painful. KF and particle filters get their own numericals later.</p>
+<div class="bm-note">The professor's rule: filters share the same predict-update logic. Choose by how the uncertainty is shaped: one Gaussian peak, several peaks or discrete cells.</div>
+
+<h2 id="algorithm">The discrete Bayes filter</h2>
+<p>For each state \(x_t\), do two things.</p>
+<p><strong>Predict (control update):</strong></p>
+\[ \overline{bel}(x_t)=\sum_{x_{t-1}}p(x_t\mid u_t,x_{t-1})\,bel(x_{t-1}) \]
+<p><strong>Correct (measurement update):</strong></p>
+\[ bel(x_t)=\eta\;p(z_t\mid x_t)\,\overline{bel}(x_t) \]
+<p>\(p(x_t\mid u_t,x_{t-1})\) is the <strong>transition</strong> (motion) probability. \(p(z_t\mid x_t)\) is the <strong>measurement</strong> probability. \(\eta\) rescales the results to sum to 1. In words: add over every way of arriving, then multiply by how well the reading fits.</p>
+<h3>Link to the hidden Markov model</h3>
+<p>You met this structure as the <strong>HMM</strong>: a hidden state, visible evidence, a transition table, an evidence table and an initial belief. The true pose is hidden. The sensor reading is the evidence. The new part is that the transition table depends on the command. The <strong>Markov assumption</strong> (first order) says the next state depends only on the current state and command, so we carry forward just the latest belief, not the whole past.</p>
+
+<h2 id="door">Worked example: is the door open?</h2>
+<p>A robot faces a door. States: open or closed. Commands: push or do nothing. Readings: sense open or sense closed. At the start \(bel(\text{open})=bel(\text{closed})=0.5\).</p>
+<div class="table-wrap"><table class="papers"><tr><th>Before</th><th>Command</th><th>To open</th><th>To closed</th></tr>
+<tr><td>open</td><td>push</td><td>1</td><td>0</td></tr>
+<tr><td>closed</td><td>push</td><td>0.8</td><td>0.2</td></tr>
+<tr><td>open</td><td>nothing</td><td>1</td><td>0</td></tr>
+<tr><td>closed</td><td>nothing</td><td>0</td><td>1</td></tr></table></div>
+<div class="table-wrap"><table class="papers"><tr><th>True door</th><th>Sense open</th><th>Sense closed</th></tr>
+<tr><td>open</td><td>0.6</td><td>0.4</td></tr>
+<tr><td>closed</td><td>0.2</td><td>0.8</td></tr></table></div>
+<h3>Step 1: do nothing, sense open</h3>
+<p>Predict. Write \(o\) for open and \(c\) for closed.</p>
+\[ \overline{bel}(o)=1(0.5)+0(0.5)=0.5 \]
+\[ \overline{bel}(c)=0(0.5)+1(0.5)=0.5 \]
+<p>Correct with "sense open":</p>
+\[ bel(o)=\eta\,(0.6)(0.5)=\eta\,0.30 \]
+\[ bel(c)=\eta\,(0.2)(0.5)=\eta\,0.10 \]
+<p>\(\eta=1/0.40=2.5\), so \(bel(o)=\mathbf{0.75}\) and \(bel(c)=\mathbf{0.25}\).</p>
+<h3>Step 2: push, sense open</h3>
+<p>Start from 0.75 and 0.25, not from 0.5.</p>
+\[ \overline{bel}(o)=1(0.75)+0.8(0.25)=0.95 \]
+\[ \overline{bel}(c)=0(0.75)+0.2(0.25)=0.05 \]
+\[ bel(o)=\eta\,(0.6)(0.95)=\eta\,0.57 \]
+\[ bel(c)=\eta\,(0.2)(0.05)=\eta\,0.01 \]
+<p>\(\eta=1/0.58\), so \(bel(o)=\mathbf{0.983}\) and \(bel(c)=\mathbf{0.017}\).</p>
+<p>Notice the pattern. Pushing raised the chance of "open" from 0.75 to 0.95. The reading then raised it to 0.983. The value 0.983 belongs to the <em>whole</em> sequence, and 0.75 is the answer after the first step only.</p>
+<h3>Where do the tables come from?</h3>
+<p>From experiments. Push a closed door 100 times; if it opens 80 times, the entry is 0.8. Hold the door open, take 100 readings; if 60 say "open", the entry is 0.6. That is <strong>sensor calibration</strong>. In large systems these values are learned from data, for example by maximum likelihood (pick the values that make the data most probable) or expectation maximization.</p>
+
+<h2 id="limits">Limits, and what comes next</h2>
+<p>The discrete filter keeps a number for every state. The work of the predict step grows with the square of the number of states, because every new state sums over every old state:</p>
+\[ \text{operations}\approx N^2 \]
+<p>Here \(N\) is the number of states. For \(N=2\) that is 4. For \(N=10000\) cells it is \(10^8\) per step. And it cannot handle a continuous space without first chopping it up. So we move to other filters that describe the belief compactly: Kalman filters for one Gaussian peak, particle filters for messy, many-peaked beliefs.</p>
+<p>A small corridor version is good practice: cells in a row, "move right succeeds with some probability", then a sensor likelihood per cell. It is the same two lines. Example: cells 1 and 2, belief \(1\) and \(0\), move right succeeds with 0.7. Predicted: \(0.3\) and \(0.7\). If the sensor likelihoods are 0.5 and 0.1, the products are \(0.15\) and \(0.07\), giving \(0.68\) and \(0.32\).</p>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>Which step increases uncertainty and which usually reduces it?</summary><p>Prediction usually spreads the belief because motion is noisy. Correction usually sharpens it because it adds evidence.</p></details>
+<details><summary>State the two equations of the discrete Bayes filter.</summary><p>\(\overline{bel}(x_t)=\sum p(x_t\mid u_t,x_{t-1})\,bel(x_{t-1})\), then \(bel(x_t)=\eta\,p(z_t\mid x_t)\,\overline{bel}(x_t)\).</p></details>
+<details><summary>In the door problem, start at 0.5 and 0.5, do nothing and sense closed. What is the belief?</summary><p>Predicted stays 0.5, 0.5. Products: open \(0.4\times0.5=0.2\), closed \(0.8\times0.5=0.4\). So open \(=1/3\), closed \(=2/3\).</p></details>
+<details><summary>A robot could be in any of three identical rooms. Which filter and why?</summary><p>Particle filter, because the belief has three peaks and a single Gaussian cannot represent it.</p></details>
+<details><summary>Motion is curved but uncertainty is roughly Gaussian. Which filter?</summary><p>Extended (or unscented) Kalman filter.</p></details>
+<details><summary>What does the Markov assumption let us do?</summary><p>Use only the previous belief, current command and current reading, without reprocessing all history.</p></details>
+<details><summary>How can the entry P(sense open | door open) be obtained?</summary><p>Keep the door open, take many readings and use the fraction reporting open.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>State estimation: find \(x_t\) from \(z_{1:t}\) and \(u_{1:t}\).</li>
+<li>Kinematics is motion only; dynamics includes forces and mass.</li>
+<li>2D pose \((x,y,\theta)\); 3D pose has six values.</li>
+<li>Predict: \(\overline{bel}(x_t)=\sum p(x_t\mid u_t,x_{t-1})\,bel(x_{t-1})\).</li>
+<li>Correct: \(bel(x_t)=\eta\,p(z_t\mid x_t)\,\overline{bel}(x_t)\).</li>
+<li>Always carry the corrected belief into the next step.</li>
+<li>Door result: 0.75 after step 1, 0.983 after step 2.</li>
+<li>Grid for discrete, KF for linear Gaussian, EKF for nonlinear, particles for multimodal.</li>
+<li>Discrete filter cost grows fast with the number of states.</li>
+<li>HMM with commands is the structure behind it.</li>
+</ul></section>
+</div><div class="post-nav"><a href="/bits/airob-l3.html">&larr; previous</a><a href="/bits/airob-l5.html">next lesson &rarr;</a></div></article>
+<footer class="footer"><span>&copy; cvam — written in plaintext, served warm</span></footer>
+</div>
+<aside class="toc-panel"><p class="toc-panel-label">// on this page</p><nav id="toc-nav"></nav></aside>
+</div>
+<script src="../posts.js?v=2"></script><script src="../stats.js?v=2"></script><script src="../app.js?v=43"></script><script defer src="../settings.js?v=18"></script><script defer src="../reader.js?v=3"></script>
+</body>
+</html>

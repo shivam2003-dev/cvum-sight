@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Four sensor models: beam, likelihood field, correlation and feature — AI and ML for Robotics — cvam.sight</title>
+<link rel="stylesheet" href="../style.css?v=90">
+<link rel="stylesheet" href="../discover-tree.css?v=1">
+<script src="/theme-init.js?v=9"></script>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre','code']}};</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>.bm-tldr{border-left:3px solid #f0c040;padding:6px 0 6px 14px;margin:0 0 22px;color:var(--ink-faint)}.bm-note{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:14px 16px;margin:20px 0;background:rgba(201,100,66,.07)}h2{scroll-margin-top:20px;margin-top:38px}h3{margin-top:24px}.cram{border:1.5px solid #f0c040;border-radius:9px;padding:4px 18px 14px;margin:36px 0}table.papers{width:100%;border-collapse:collapse;margin:16px 0}table.papers th,table.papers td{border:1px solid var(--rule,#d8cfb8);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}table.papers th{background:rgba(148,138,120,.10)}.table-wrap{overflow-x:auto}details{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 14px;margin:10px 0}summary{cursor:pointer;font-weight:700}.diagram-container svg{max-width:100%;height:auto}mjx-container{font-size:108%!important}mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;padding:14px 12px;margin:18px 0!important;border-left:3px solid #f0c040;border-radius:6px;background:rgba(240,192,64,.09)}li mjx-container,td mjx-container{max-width:100%}.question{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 16px;margin:14px 0;background:rgba(148,138,120,.08)}</style>
+</head>
+<body class="discover-resource-detail discover-bits-page">
+<div class="progress-bar"></div>
+<div class="layout has-toc">
+<aside class="sidebar"><a href="../index.html" class="logo"><span class="dot"></span> cvam.sight</a><p class="sidebar-sub">blog from a devops + ml apprentice</p><nav><a href="../index.html">Home</a><a href="../series.html">Series</a><a href="../ai-native.html">AI Native</a><a href="../revision-notes.html">Revision Notes</a><a href="../archive.html">Archive</a><a href="../paperjuice.html">Paper Juice</a><a href="../discover.html" class="active">Discover</a><a href="../about.html">About</a></nav><div class="sidebar-footer"><p class="sidebar-stat" id="site-readers"></p><a href="https://www.linkedin.com/in/shivam-kumar2003/" target="_blank">LinkedIn</a><a href="mailto:shivam.sk2003@gmail.com">Email</a></div></aside>
+<div class="page">
+<article><div class="post-header"><p class="meta"><a href="/bits/ai-ml-robotics.html" style="color:var(--ink-faint);text-decoration:none">&larr; AI and ML for Robotics</a></p><h1>Four sensor models: beam, likelihood field, correlation and feature</h1></div>
+<div class="post-body"><p class="bm-tldr">All four models answer one question: how likely is this reading if the robot is at this pose on this map? This is the most numerical part of perception, so do the sums yourself.</p>
+
+<h2 id="question">The one question</h2>
+<p>We want \(p(z\mid x,m)\). Here \(z\) is the sensor reading, \(x\) is a guessed pose and \(m\) is the known map. It is like guessing which room you are in from the echo of a clap. For each guess, ask how well the echo fits.</p>
+<p>The reading is the same for every guess, because the robot really is in one place. What changes is what we <em>expect</em> to read from each guess.</p>
+
+<h2 id="beam">The beam model</h2>
+<p>For each beam, follow a line from the guessed pose through the map until it meets an obstacle. That is <strong>ray casting</strong>. It gives the expected range \(z^*\). Compare it with the measured range \(z\).</p>
+<h3>Four explanations for one reading</h3>
+<div class="table-wrap"><table class="papers"><tr><th>Part</th><th>Story</th><th>Shape</th></tr>
+<tr><td>Hit</td><td>Correct wall, small noise</td><td>Gaussian around \(z^*\)</td></tr>
+<tr><td>Short</td><td>A person or cart got in the way</td><td>Exponential, only below \(z^*\)</td></tr>
+<tr><td>Max</td><td>Nothing detected</td><td>Spike at \(z_{max}\)</td></tr>
+<tr><td>Random</td><td>Unexplained glitch</td><td>Flat (uniform)</td></tr></table></div>
+\[ p_{hit}=\frac{\eta}{\sigma\sqrt{2\pi}}\,e^{-\frac{(z-z^*)^2}{2\sigma^2}} \]
+\[ p_{short}=\eta\,\lambda e^{-\lambda z}\quad(z\le z^*) \]
+\[ p_{max}=1\ \text{ if } z=z_{max},\ \text{else } 0 \]
+\[ p_{rand}=\frac{1}{z_{max}}\quad(z\lt z_{max}) \]
+<p>Here \(\sigma\) is the sensor noise, \(\lambda\) controls how fast short readings become less likely, and \(\eta\) is a normaliser (a scaling number that makes the area equal 1). For the short part, \(\eta=1/(1-e^{-\lambda z^*})\). For the hit part, \(\eta\) is often taken as 1.</p>
+<p>The mixture adds them with weights:</p>
+\[ \begin{aligned} p(z\mid x,m)={}&amp;w_{hit}\,p_{hit}+w_{short}\,p_{short}\\ &amp;+w_{max}\,p_{max}+w_{rand}\,p_{rand} \end{aligned} \]
+\[ w_{hit}+w_{short}+w_{max}+w_{rand}=1 \]
+<div class="diagram-container"><svg viewBox="0 0 680 280">
+<g stroke="#888880" stroke-width="2" fill="none"><path d="M60 220 H630"/><path d="M60 220 V30"/></g>
+<path d="M60 130 C130 165 230 190 330 200 C370 200 385 60 410 55 C435 60 450 210 490 212 L585 212 L585 100 L600 100 L600 212 L630 212" fill="none" stroke="#b8860b" stroke-width="3"/>
+<g font-family="'Kalam', cursive" font-size="17" text-anchor="middle">
+<text x="150" y="130" fill="#444444">short (someone in the way)</text>
+<text x="410" y="40" fill="#1a1a1a">hit (expected range)</text>
+<text x="580" y="85" fill="#1a1a1a">max range</text>
+<text x="515" y="200" fill="#444444">random floor</text>
+<text x="340" y="255" fill="#1a1a1a">measured range</text>
+<text x="80" y="25" fill="#1a1a1a">likelihood</text>
+</g></svg><p class="diagram-label">Fig 1 — the four parts mixed into one curve</p></div>
+
+<h2 id="numericals">Beam model numericals</h2>
+<h3>Problem 1: two guesses, one beam</h3>
+<p>A wall is at 10 m along the line of travel. Guess A: the robot is at 6 m, so \(z^*=4\). Guess B: it is at 5 m, so \(z^*=5\). The LiDAR reads \(z=4.2\). Take \(\sigma=0.5\), hit part only, equal priors.</p>
+\[ \frac{1}{\sigma\sqrt{2\pi}}=0.798 \]
+\[ p_A=0.798\,e^{-0.2^2/0.5}=0.737 \]
+\[ p_B=0.798\,e^{-0.8^2/0.5}=0.222 \]
+<p>With priors 0.5 and 0.5, the normalised beliefs are \(0.737/0.959=0.77\) for A and \(0.23\) for B.</p>
+<h3>Problem 2: the full mixture</h3>
+<p>Let \(z=4.5\), \(z^*=5\), \(\sigma=0.5\), \(\lambda=0.2\), \(z_{max}=10\). Weights: hit 0.7, short 0.15, max 0.05, random 0.1.</p>
+\[ p_{hit}=0.798\,e^{-0.5}=0.484 \]
+\[ p_{short}=\frac{0.2\,e^{-0.9}}{1-e^{-1}}=0.129 \]
+\[ p_{max}=0,\qquad p_{rand}=0.1 \]
+\[ \begin{aligned} p&amp;=0.7(0.484)+0.15(0.129)\\ &amp;\quad+0.05(0)+0.1(0.1)\\ &amp;=\mathbf{0.368} \end{aligned} \]
+<h3>Problem 3: many beams, many places</h3>
+<p>Assume beams are independent (not strictly true, but the usual approximation). Then multiply:</p>
+\[ p(z\mid x,m)=\prod_{k=1}^{K}p(z^k\mid x,m) \]
+<p>Here \(K\) is the number of beams and \(z^k\) is the \(k\)-th reading. A robot is unsure among aisle 1, aisle 2 and the dock, with priors 0.25, 0.5, 0.25.</p>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Aisle 1</th><th>Aisle 2</th><th>Dock</th></tr>
+<tr><td>Beam 1</td><td>0.70</td><td>0.20</td><td>0.05</td></tr>
+<tr><td>Beam 2</td><td>0.65</td><td>0.35</td><td>0.10</td></tr>
+<tr><td>Beam 3</td><td>0.60</td><td>0.30</td><td>0.02</td></tr>
+<tr><td>Product</td><td>0.273</td><td>0.021</td><td>0.0001</td></tr>
+<tr><td>× prior</td><td>0.0683</td><td>0.0105</td><td>0.000025</td></tr>
+<tr><td>Normalised</td><td><strong>0.866</strong></td><td>0.133</td><td>0.0003</td></tr></table></div>
+<p>The prior favoured aisle 2, but the scan overturns it. All three guesses are still kept for the next step.</p>
+<p>Real systems add logarithms instead of multiplying, because a product of hundreds of small numbers underflows to zero:</p>
+\[ \log p=\sum_{k=1}^{K}\log p_k \]
+<div class="bm-note">The lecture worked through exactly this pattern: expected range per guess, residual, probability per beam, product over beams, times prior, normalise. It also asked you to remember the log-sum trick.</div>
+
+<h3>Limits, and the aliasing trap</h3>
+<p>Ray casting is costly. The model struggles with a wrong or changing map and with many moving obstacles. Also, identical aisles give identical scans, so no amount of computing separates them. This is <strong>perceptual aliasing</strong>. The fixes are extra clues: another sensor, a sign or marker, or the history of how long and which way you travelled.</p>
+
+<h2 id="field">The likelihood field (endpoint) model</h2>
+<p>Forget the path of the beam. Look only at where it <em>ends</em>, and ask how close that point is to a mapped obstacle. Like a dart: only where it lands counts.</p>
+<p><strong>Step 0 (once):</strong> cut the map into cells and store in each cell the distance to the nearest obstacle. This is the <strong>distance field</strong>.</p>
+<p><strong>Step 1:</strong> convert the reading to a point in the global frame:</p>
+\[ x_{end}=x+z\cos(\theta+\theta_s) \]
+\[ y_{end}=y+z\sin(\theta+\theta_s) \]
+<p>Here \((x,y,\theta)\) is the robot pose and \(\theta_s\) is the beam's angle relative to the robot's nose. If the sensor is not at the robot's centre, its offset is rotated by \(\theta\) and added too.</p>
+<p><strong>Step 2:</strong> look up the distance \(d\) in that cell and score it:</p>
+\[ p_{hit}=e^{-d^2/(2\sigma^2)} \]
+<h3>Worked example</h3>
+<p>Pose \((10,5,0)\), beam angle \(0.53\) rad, reading \(3.92\) m, \(\sigma=0.1\).</p>
+\[ x_{end}=10+3.92\cos0.53=13.38 \]
+\[ y_{end}=5+3.92\sin0.53=6.98 \]
+<p>The field says \(d=0.08\) m at that cell. So</p>
+\[ p=e^{-0.0064/0.02}=e^{-0.32}=0.73 \]
+<p>This is an unnormalised score. A small random part is usually mixed in, with \(\mathcal N\) meaning the normal (Gaussian) density:</p>
+\[ p=w_{hit}\,\mathcal N(d;0,\sigma^2)+\frac{w_{rand}}{z_{max}} \]
+<p>Multiply over all endpoints (the <strong>point cloud</strong>) for the whole scan.</p>
+<p><strong>Good:</strong> fast, smooth, fine in cluttered static places without clear landmarks. <strong>Bad:</strong> it ignores what lies along the beam, so it can "see through" walls. It cannot explain people blocking the view, and the field must be rebuilt if the map changes.</p>
+
+<h2 id="correlation">Correlation-based model (map matching)</h2>
+<p>Build a small local grid from the scan, as it would look from the guessed pose, and lay it over the stored map. Count agreements. A softened rule gives \(0.9\) for a matching cell and \(0.1\) for a mismatch.</p>
+\[ p=\prod_{\text{cells}}s_i,\qquad s_i\in\{0.9,\;0.1\} \]
+<p>Here \(s_i\) is the score of cell \(i\). On a 3×3 patch:</p>
+<ul>
+<li>Guess A, all 9 match: \(0.9^9=0.387\).</li>
+<li>Guess B, 7 match and 2 do not: \(0.9^7\times0.1^2=0.0048\).</li>
+</ul>
+<p>The ratio is about \(81:1\), so after normalising A gets about \(0.99\). The model works well for global matching when there are doors, corners and walls to match. It fails in a long bare corridor, in highly symmetric places and when the map or pose used to build the grid is badly wrong.</p>
+
+<h2 id="feature">Feature-based model</h2>
+<p>Instead of raw points, extract <strong>features</strong>: lines, corners, edges, QR codes, signboards. Compare each with the feature the map predicts. It is like finding your way by "the red pillar and the clock" instead of every brick.</p>
+<p>The hard part is <strong>data association</strong>: which observed feature is which landmark? Hearing a voice on a call without video and naming the speaker is the same problem. It returns in SLAM.</p>
+<p>With a difference vector \(e\) and covariance (spread and linkage of the noise) \(\Sigma\), the <strong>Mahalanobis distance</strong> is</p>
+\[ D^2=e^{\top}\Sigma^{-1}e,\qquad s=e^{-D^2/2} \]
+<p>Here \(s\) is the score. Features are treated as independent, so multiply their scores.</p>
+<h3>Worked example</h3>
+<p>Noise variances are \(0.04\) for range and \(0.01\) for bearing, with no linkage.</p>
+<ul>
+<li>Guess A has errors \((0.2,\,0.1)\): \(D^2=1+1=2\), \(s=e^{-1}=0.368\).</li>
+<li>Guess B has errors \((0.6,\,0.3)\): \(D^2=9+9=18\), \(s=e^{-9}=0.00012\).</li>
+</ul>
+<p>Guess A wins easily. Dividing by the variance means a noisy sensor is forgiven more.</p>
+
+<h2 id="choose">Choosing, combining and adding ML</h2>
+<div class="table-wrap"><table class="papers"><tr><th>Model</th><th>Compares</th><th>Strength</th><th>Weakness</th></tr>
+<tr><td>Beam</td><td>Ranges along each ray</td><td>Handles short readings and occlusion</td><td>Slow</td></tr>
+<tr><td>Likelihood field</td><td>Endpoint distance</td><td>Fast, smooth</td><td>Sees through walls, static map</td></tr>
+<tr><td>Correlation</td><td>Local grid vs map</td><td>Uses whole shape</td><td>Symmetry, bare corridors</td></tr>
+<tr><td>Feature</td><td>Landmarks</td><td>Very compact</td><td>Needs distinct features, association</td></tr></table></div>
+<p>They can be mixed. A warehouse robot may use a light camera network and feature matching in open areas, then switch to the accurate beam model near corners and docks where a crash is costly.</p>
+<h3>Where AI and ML fit</h3>
+<ul>
+<li>Learn the mixture weights and noise values from logged data, for example with <strong>expectation maximization</strong> (guess which part explains each reading, re-estimate, repeat).</li>
+<li>Use a light network to keep only informative beams, or to decide whether an endpoint can be trusted.</li>
+<li>Use RL only if one choice affects later choices.</li>
+</ul>
+<div class="bm-note">The professor repeated: use ML only when there is enough data, the classical or geometric method really fails and the compute budget allows. Always compare against the simple baseline.</div>
+<p>The same Bayes idea works for software. A security monitor asks whether a 2 AM login with three failures is more likely under "attack" or "normal". A short reading is like an anomaly, max range like a time-out, random like network jitter.</p>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>A passer-by blocks a beam. Which component explains it?</summary><p>The short component: an exponential over ranges below the expected one.</p></details>
+<details><summary>Given weights 0.8, 0.1, 0.1 (hit, max, random), with hit density 2, max 0 and random 0.01, find the likelihood.</summary><p>\(0.8(2)+0.1(0)+0.1(0.01)=1.601\). A density may exceed 1.</p></details>
+<details><summary>Why is the likelihood field faster than the beam model?</summary><p>Distances are precomputed once, so each beam needs one transform and one lookup, with no ray casting.</p></details>
+<details><summary>Pose (2, 3, 90°), beam angle 0, range 4 m. Where is the endpoint?</summary><p>\(x=2+4\cos90^\circ=2\), \(y=3+4\sin90^\circ=7\).</p></details>
+<details><summary>Two robots see identical aisles. What is this called and what helps?</summary><p>Perceptual aliasing. Add another sensor or a distinctive marker, or use motion history.</p></details>
+<details><summary>What is data association?</summary><p>Deciding which observed feature corresponds to which landmark in the map.</p></details>
+<details><summary>Which model would you use with distinct, readable signboards and crowds around?</summary><p>Feature-based, because signs are distinctive and crowds do not imitate them.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>All models compute \(p(z\mid x,m)\).</li>
+<li>Beam: \(w_{hit}p_{hit}+w_{short}p_{short}+w_{max}p_{max}+w_{rand}p_{rand}\).</li>
+<li>Weights add to 1; \(p_{rand}=1/z_{max}\).</li>
+<li>Many beams: product, or sum of logs.</li>
+<li>Posterior: likelihood × prior, then normalise.</li>
+<li>Likelihood field: transform endpoint, look up \(d\), Gaussian of \(d\).</li>
+<li>Correlation: match a local grid with the map.</li>
+<li>Feature: \(D^2=e^{\top}\Sigma^{-1}e\); data association is the hard part.</li>
+<li>Aliasing: different places, same reading.</li>
+<li>Beam is accurate and slow; field is fast but ignores occlusion.</li>
+</ul></section>
+</div><div class="post-nav"><a href="/bits/airob-l2.html">&larr; previous</a><a href="/bits/airob-l4.html">next lesson &rarr;</a></div></article>
+<footer class="footer"><span>&copy; cvam — written in plaintext, served warm</span></footer>
+</div>
+<aside class="toc-panel"><p class="toc-panel-label">// on this page</p><nav id="toc-nav"></nav></aside>
+</div>
+<script src="../posts.js?v=2"></script><script src="../stats.js?v=2"></script><script src="../app.js?v=43"></script><script defer src="../settings.js?v=18"></script><script defer src="../reader.js?v=3"></script>
+</body>
+</html>

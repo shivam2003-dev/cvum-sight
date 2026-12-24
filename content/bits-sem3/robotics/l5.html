@@ -1,0 +1,148 @@
+<!-- title: State estimation in continuous space and motion models -->
+<!-- summary: Kalman, extended Kalman and particle filters, the six kinds of motion model, where machine learning helps and a small PyBullet demo. -->
+<p class="bm-tldr">How a robot keeps track of "where am I" when positions can be any real number, not just boxes. Then we sort motion models into six families.</p>
+
+<h2 id="recap">A quick recap: predict, then correct</h2>
+<p>A robot never knows its exact position. It keeps a <strong>belief</strong>, which is a probability for each possible state. The <strong>state</strong> is what we want to know, for example position and heading.</p>
+<p>Two models feed the belief. The <strong>motion model</strong> says where the robot may go, given where it was and what it was told to do. The <strong>measurement model</strong> (sensor model) says how likely a sensor reading is from a given state.</p>
+\[ p(x_t\mid x_{t-1},u_t)\qquad p(z_t\mid x_t) \]
+<p>Here \(x_t\) is the state now, \(x_{t-1}\) the state one step before, \(u_t\) the control command and \(z_t\) the sensor reading. Neither model is enough alone. Wheels slip and sensors are noisy, so they help each other.</p>
+<p>Think of walking in a dark room. You count your steps (motion). Then you touch a table (sensor) and fix your guess. This loop is called <strong>recursive state estimation</strong>, or the <strong>Bayes filter</strong>:</p>
+\[ bel(x_t)=\eta\;p(z_t\mid x_t)\,\overline{bel}(x_t) \]
+<p>\(\overline{bel}\) is the predicted belief (after moving), \(bel\) the corrected belief (after sensing), and \(\eta\) is a number that makes the probabilities add to 1. Example: predicted beliefs for a door are 0.5 open and 0.5 closed. The sensor says "open", with likelihoods 0.6 and 0.2. The products are 0.3 and 0.1, so the belief becomes \(0.3/0.4=0.75\) open.</p>
+<div class="bm-note">The same loop works for any dynamic system, not only robots. It rests on the Markov property: the last belief is enough, you do not need the full history.</div>
+
+<h2 id="continuous">Why continuous space needs a new idea</h2>
+<p>With five rooms, the belief is just five numbers, such as \((0.1,0.2,0.4,0.2,0.1)\). But in a 10 m corridor the robot can be at 2.1 m, 2.157 m or anywhere else. There are endlessly many positions.</p>
+<p>You could cut the corridor into cells. With 1 m cells you get 10, and with 1 cm cells you get 1000. Add \(y\) and heading \(\theta\) and the combinations explode. This is the <strong>curse of dimensionality</strong>.</p>
+<p>The other choice is a <strong>parametric model</strong>. Instead of storing many probabilities, we store a few numbers that describe a whole curve. The usual curve is the <strong>Gaussian</strong> (bell curve):</p>
+\[ p(x)=\frac{1}{\sqrt{2\pi\sigma^2}}\,e^{-\frac{(x-\mu)^2}{2\sigma^2}} \]
+<p>\(\mu\) is the mean (best guess) and \(\sigma^2\) is the variance (how unsure we are). Example: the robot believes \(x\sim N(5,\,0.25)\), so \(\sigma=0.5\). The height at the peak is \(1/\sqrt{2\pi\times0.25}=0.80\). About 68% of the belief lies from 4.5 m to 5.5 m.</p>
+<p>Which report is more useful: "I am at 5 m" or "I am at 5 m, give or take 0.1 m"? The second one. It tells you how much to trust it.</p>
+
+<h2 id="kalman-idea">Kalman filter: when does it work?</h2>
+<p>The <strong>Kalman filter (KF)</strong> is a Bayes filter where the belief is a Gaussian. It needs these conditions:</p>
+<ol>
+<li>The initial belief is a <strong>unimodal</strong> Gaussian (one peak only).</li>
+<li>The motion model is <strong>linear</strong>: \(x_t=Ax_{t-1}+Bu_t+w_t\).</li>
+<li>The measurement model is <strong>linear</strong>: \(z_t=Cx_t+v_t\).</li>
+<li>The uncertainty is limited, so a bell curve is a fair picture.</li>
+</ol>
+<p>\(A\) is the state transition matrix, \(B\) maps the control to a change of state, \(C\) is the measurement matrix, \(w_t\) is motion noise and \(v_t\) is sensor noise.</p>
+<h3>What does the matrix C do?</h3>
+<p>The state may hold \((x,y,\theta)\) while a GPS gives only \((x,y)\). The matrix \(C\) picks what the sensor can see:</p>
+\[ Cx=\begin{bmatrix}1&amp;0&amp;0\\0&amp;1&amp;0\end{bmatrix}\begin{bmatrix}5\\3\\30^\circ\end{bmatrix}=\begin{bmatrix}5\\3\end{bmatrix} \]
+<p>Rows stand for sensor values and columns for state values.</p>
+<h3>Two peaks break it</h3>
+<p>Picture two corridors that look the same. The robot may be near room A or near room B. That belief has two peaks. One Gaussian would put its peak between them, where the robot is surely not.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 230">
+<g font-family="'Kalam', cursive" fill="#1a1a1a" font-size="16">
+<path d="M40 180 L640 180" stroke="#888880" stroke-width="2" fill="none"/>
+<path d="M80 178 C130 178 140 60 180 60 C220 60 230 178 280 178" stroke="#b8860b" stroke-width="3" fill="none"/>
+<path d="M400 178 C450 178 460 60 500 60 C540 60 550 178 600 178" stroke="#b8860b" stroke-width="3" fill="none"/>
+<path d="M140 178 C260 178 290 100 340 100 C390 100 420 178 540 178" stroke="#888880" stroke-width="2" stroke-dasharray="6 5" fill="none"/>
+<text x="150" y="45">room A</text><text x="470" y="45">room B</text>
+<text x="290" y="85">one Gaussian</text>
+<text x="100" y="210" fill="#444444">two real peaks (solid); a single bell (dashed) sits in the wrong place</text>
+</g></svg><p class="diagram-label">Fig 1 — a two-peak belief does not fit one Gaussian</p></div>
+
+<h2 id="kalman-math">Kalman filter equations and Kalman gain</h2>
+<p>Like every Bayes filter, it has two steps. The difference is that we only update a mean \(\mu\) and a covariance \(\Sigma\) (the variance for many dimensions).</p>
+<p><strong>Predict</strong></p>
+\[ \bar\mu_t=A\mu_{t-1}+Bu_t \]
+\[ \bar\Sigma_t=A\Sigma_{t-1}A^T+R \]
+<p><strong>Correct</strong></p>
+\[ K_t=\bar\Sigma_tC^T(C\bar\Sigma_tC^T+Q)^{-1} \]
+\[ \mu_t=\bar\mu_t+K_t(z_t-C\bar\mu_t) \]
+\[ \Sigma_t=(I-K_tC)\,\bar\Sigma_t \]
+<p>\(R\) is motion noise, \(Q\) is sensor noise, \(I\) is the identity matrix. Watch the letters: some books and exam papers swap \(Q\) and \(R\). Read what the question defines.</p>
+<p>\(K_t\) is the <strong>Kalman gain</strong>. In words, it is prediction uncertainty divided by total uncertainty. The term \(z_t-C\bar\mu_t\) is the <strong>innovation</strong>: how much the reading surprises us.</p>
+<p>Think of a trust dial. Sensor very good: \(K\) near 1, jump to the reading. Sensor very noisy: \(K\) near 0, keep your prediction.</p>
+\[ K=\frac{1}{1+9}=0.1\qquad K=\frac{9}{9+1}=0.9 \]
+<p>In the first case prediction variance is 1 and sensor variance is 9. In the second they are swapped. If the prediction is 5 m and the sensor says 5.12 m, the first gives \(5+0.1(0.12)=5.012\) m, and the second gives \(5+0.9(0.12)=5.108\) m.</p>
+<h3>Worked example: 1-D warehouse robot</h3>
+<p>Start \(x_0\sim N(0,1)\). Command \(u=1\) m. \(A=B=C=1\), \(R=0.5\), \(Q=1\), reading \(z=1.4\) m.</p>
+\[ \bar\mu=0+1=1,\quad\bar\Sigma=1+0.5=1.5 \]
+\[ K=\frac{1.5}{1.5+1}=0.6 \]
+\[ \mu=1+0.6(1.4-1)=1.24 \]
+\[ \Sigma=(1-0.6)\times1.5=0.6 \]
+<p>The result lies between prediction and reading, and it is surer than the prediction. Prediction spreads the bell and correction narrows it.</p>
+
+<h2 id="ekf">Extended Kalman filter for curved motion</h2>
+<p>Real robots turn. With speed \(v\) and turn rate \(\omega\), the next pose uses sines and cosines, so the model is not linear:</p>
+\[ \begin{aligned}x'&amp;=x-\tfrac{v}{\omega}\sin\theta\\ &amp;\quad+\tfrac{v}{\omega}\sin(\theta+\omega\Delta t)\\ y'&amp;=y+\tfrac{v}{\omega}\cos\theta\\ &amp;\quad-\tfrac{v}{\omega}\cos(\theta+\omega\Delta t)\\ \theta'&amp;=\theta+\omega\Delta t\end{aligned} \]
+<p>Here \(\Delta t\) is the time step. Example: pose \((5,0,30^\circ)\), \(v=1\) m/s, \(\omega=1\) rad/s, \(\Delta t=1\) s. Then \(\theta'=1.524\) rad \(\approx87.3^\circ\), \(x'=5-0.5+0.999=5.50\) and \(y'=0.866-0.047=0.82\).</p>
+<p>The <strong>extended Kalman filter (EKF)</strong> handles this by <strong>linearisation</strong>. A curved road looks straight if you zoom in on a short piece. EKF takes the slope of the curve at the current mean (the <strong>Jacobian</strong>, a matrix of partial derivatives) and then applies the Kalman steps.</p>
+<h3>Small EKF example: range to a landmark</h3>
+<p>The sensor measures \(h(x)=\sqrt{x^2+4}\). Prediction \(\bar\mu=1.5\), \(\bar\Sigma=1.5\), \(Q=0.1\), reading \(z=2.6\). \(H\) is the slope of \(h\) at the predicted mean.</p>
+\[ h(1.5)=2.5,\qquad H=\frac{x}{h(x)}=0.6 \]
+\[ K=\frac{1.5\times0.6}{0.36\times1.5+0.1}=1.41 \]
+\[ \mu=1.5+1.41(2.6-2.5)=1.64 \]
+\[ \Sigma=(1-1.41\times0.6)\times1.5=0.23 \]
+<p>EKF does not make the motion linear. It only approximates it nearby. If the curve is very sharp or the uncertainty is huge, EKF can fail. It still needs one peak.</p>
+<div class="bm-note">Kalman and EKF numericals were not the focus before the mid-semester: in class they were to be solved later, with SLAM (building a map while locating yourself). For now, know what they are and when each applies.</div>
+
+<h2 id="particle">Particle filter and choosing a filter</h2>
+<p>When the belief has many peaks, or is not bell shaped, we use a <strong>particle filter</strong>. It is <strong>non-parametric</strong>: no fixed curve. We scatter many guesses, called <strong>particles</strong> or hypotheses. Where particles crowd together, belief is high.</p>
+<p>The cycle is: predict (move each particle), weigh (score each with the sensor model), resample (copy the good ones, drop the poor ones). This is <strong>importance sampling</strong>. A particle's importance weight is \(w=f(x)/g(x)\), where \(f\) is the target belief and \(g\) is the distribution we sampled from. Example: if \(f(x)=0.3\) and \(g(x)=0.1\) at a particle, \(w=3\), so that spot was under-sampled. Lesson 7 does the full numbers.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Filter</th><th>Belief</th><th>Use when</th></tr>
+<tr><td>Discrete Bayes (grid)</td><td>Probability per cell</td><td>Small space that can be cut into cells</td></tr>
+<tr><td>Kalman</td><td>Mean and covariance</td><td>Linear models, one peak</td></tr>
+<tr><td>EKF</td><td>Approximate Gaussian</td><td>Mildly curved models, one peak</td></tr>
+<tr><td>Particle</td><td>Weighted samples</td><td>Many peaks, strong non-linearity, kidnapped robot</td></tr></table></div>
+
+<h2 id="motion-models">Six motion models and where ML helps</h2>
+<p>All of them describe \(p(x_t\mid u_t,x_{t-1})\). We can sort them by three questions.</p>
+<div class="table-wrap"><table class="papers"><tr><th>Question</th><th>Model</th><th>Idea</th></tr>
+<tr><td>How is control given?</td><td>Velocity</td><td>Speeds \(v,\omega\). Good for planning and collision checks before moving.</td></tr>
+<tr><td></td><td>Odometry</td><td>Wheel displacement measured by encoders. Good for precise tracking while moving.</td></tr>
+<tr><td>How is noise shown?</td><td>Gaussian</td><td>Mean and variance.</td></tr>
+<tr><td></td><td>Sampling</td><td>Many possible next poses (particles).</td></tr>
+<tr><td>How is motion inferred?</td><td>Vision</td><td>Compare two camera frames (visual odometry).</td></tr>
+<tr><td></td><td>Language</td><td>Text or speech such as "turn left 30 degrees".</td></tr></table></div>
+<p>These are not exclusive. A vision model can use a Gaussian belief. A language command can end up as velocities.</p>
+<p><strong>Odometry</strong> means estimating movement from what the wheels did. <strong>Visual odometry</strong> does it from images, using features (ORB, SIFT, SURF) and how far they shift. It suits drones and slippery ground.</p>
+<h3>Where machine learning fits</h3>
+<ul>
+<li><strong>Velocity:</strong> learn the drift for each terrain. If 1 m/s for 2 s should give 2 m but the robot covers 1.6 m, the model learns a correction of \(1.6-2=-0.4\) m.</li>
+<li><strong>Odometry:</strong> learn wheel slip and encoder tick errors, using camera or IMU (motion sensor) data.</li>
+<li><strong>Gaussian:</strong> let a neural network output \(\mu\) and \(\sigma\) instead of tuning them by hand.</li>
+<li><strong>Sampling:</strong> generate informed particles, for example more of them near a door the camera sees.</li>
+<li><strong>Vision:</strong> CNNs or transformers replace hand-made feature matching.</li>
+<li><strong>Language:</strong> a large language model splits the instruction, a task planner maps it to skills, and a diffusion policy (a model that generates actions) produces the motion.</li>
+</ul>
+
+<h2 id="demo">The PyBullet demo</h2>
+<p><strong>PyBullet</strong> is a physics simulator you drive from Python. A simulated robot needs three things:</p>
+<ol>
+<li><strong>A body:</strong> a <strong>URDF</strong> file (Unified Robot Description Format). It is XML that lists <strong>links</strong> (parts, with shape, collision and mass) and <strong>joints</strong> (how parts connect). Wheels use a continuous joint; a LiDAR or caster uses a fixed joint.</li>
+<li><strong>A world:</strong> ground, walls and gravity.</li>
+<li><strong>Motors:</strong> commands to the wheels. Velocity control here is a velocity motion model.</li>
+</ol>
+<p>You connect in DIRECT mode (no window, fast) or GUI mode (3D window), load the URDF at a start pose, step the simulation, then disconnect.</p>
+<p>The demo robot drives straight at a wall, because it does not know where it is. That is why we need localization next.</p>
+<p>Why simulate first? It is the same reason medicines go through trials. Testing an untrained robot on a real road can hurt people.</p>
+<div class="bm-note">Assignment tip from class: assignment 1 may use PyBullet or ROS 2; assignment 2 is meant to be in ROS 2. (A later session softened this to "ROS is preferable", so check the course notice.)</div>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>Why is a parametric model useful in continuous space?</summary><p>There are infinitely many states. A Gaussian needs only mean and covariance, and it also carries the uncertainty.</p></details>
+<details><summary>State the conditions for a Kalman filter.</summary><p>Unimodal Gaussian initial belief, linear motion model, linear measurement model, Gaussian noise and limited uncertainty.</p></details>
+<details><summary>Predicted variance is 4 and sensor variance is 1, with C = 1. Find K. Prediction 10, reading 11: find the new mean and variance.</summary><p>\(K=4/5=0.8\). \(\mu=10+0.8(1)=10.8\). \(\Sigma=(1-0.8)\times4=0.8\).</p></details>
+<details><summary>A robot could be in one of three identical rooms. KF or particle filter?</summary><p>Particle filter. The belief has three peaks. One Gaussian would put its mean between rooms.</p></details>
+<details><summary>How does EKF differ from KF?</summary><p>It handles non-linear models by linearising them around the current mean with Jacobians. The belief is still one Gaussian.</p></details>
+<details><summary>Velocity or odometry model: which for checking a collision before moving?</summary><p>Velocity. Encoder readings exist only after the motion happens.</p></details>
+<details><summary>Give one ML use in a velocity model.</summary><p>Learn terrain drift from logged pose, command and result, then add the correction to the predicted pose.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Bayes filter: predict with motion, correct with measurement, normalise.</li>
+<li>Gaussian belief: \(N(\mu,\sigma^2)\), two numbers instead of thousands.</li>
+<li>KF needs linear models and one peak.</li>
+<li>Predict: \(\bar\mu=A\mu+Bu\), \(\bar\Sigma=A\Sigma A^T+R\).</li>
+<li>Gain: \(K=\bar\Sigma C^T(C\bar\Sigma C^T+Q)^{-1}\).</li>
+<li>Correct: \(\mu=\bar\mu+K(z-C\bar\mu)\), \(\Sigma=(I-KC)\bar\Sigma\).</li>
+<li>Large \(K\): trust the sensor. Small \(K\): trust the prediction.</li>
+<li>EKF: linearise with Jacobians, still one peak.</li>
+<li>Particle filter: non-parametric, many hypotheses.</li>
+<li>Motion models: velocity, odometry, Gaussian, sampling, vision, language.</li>
+<li>Robot in PyBullet: URDF body, world, motor commands.</li>
+</ul></section>

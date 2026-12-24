@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Model Serving Patterns: Batch vs Online Prediction — MLOps — cvam.sight</title>
+<link rel="stylesheet" href="../style.css?v=90">
+<link rel="stylesheet" href="../discover-tree.css?v=1">
+<script src="/theme-init.js?v=9"></script>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre','code']}};</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>.bm-tldr{border-left:3px solid #f0c040;padding:6px 0 6px 14px;margin:0 0 22px;color:var(--ink-faint)}.bm-note{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:14px 16px;margin:20px 0;background:rgba(201,100,66,.07)}h2{scroll-margin-top:20px;margin-top:38px}h3{margin-top:24px}.cram{border:1.5px solid #f0c040;border-radius:9px;padding:4px 18px 14px;margin:36px 0}table.papers{width:100%;border-collapse:collapse;margin:16px 0}table.papers th,table.papers td{border:1px solid var(--rule,#d8cfb8);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}table.papers th{background:rgba(148,138,120,.10)}.table-wrap{overflow-x:auto}details{border:1px solid var(--rule,#d8cfb8);border-radius:8px;padding:10px 14px;margin:10px 0}summary{cursor:pointer;font-weight:700}.diagram-container svg{max-width:100%;height:auto}</style>
+</head>
+<body class="discover-resource-detail discover-bits-page">
+<div class="progress-bar"></div>
+<div class="layout has-toc">
+<aside class="sidebar"><a href="../index.html" class="logo"><span class="dot"></span> cvam.sight</a><p class="sidebar-sub">blog from a devops + ml apprentice</p><nav><a href="../index.html">Home</a><a href="../series.html">Series</a><a href="../ai-native.html">AI Native</a><a href="../revision-notes.html">Revision Notes</a><a href="../archive.html">Archive</a><a href="../paperjuice.html">Paper Juice</a><a href="../discover.html" class="active">Discover</a><a href="../about.html">About</a></nav><div class="sidebar-footer"><p class="sidebar-stat" id="site-readers"></p><a href="https://www.linkedin.com/in/shivam-kumar2003/" target="_blank">LinkedIn</a><a href="mailto:shivam.sk2003@gmail.com">Email</a></div></aside>
+<div class="page">
+<article><div class="post-header"><p class="meta"><a href="/bits/mlops.html" style="color:var(--ink-faint);text-decoration:none">&larr; MLOps</a></p><h1>Model Serving Patterns: Batch vs Online Prediction</h1></div>
+<div class="post-body"><p class="bm-tldr">A trained model is useless until someone can get answers from it. This lesson shows when to cook the answers in advance, when to cook them on order, and how cloud platforms run the kitchen for you.</p>
+
+<h2 id="big-picture">The big picture: two kitchens</h2>
+<p><strong>Model serving</strong> means making a trained model available so that people or programs can get predictions from it. A <strong>prediction</strong> (also called <strong>inference</strong>) is simply the model's answer for a given input.</p>
+<p>Think of food. A canteen cooks a big pot of dal before lunch. When you arrive, it is ready and you get it instantly. A dosa stall waits for your order and then makes it fresh. The canteen is <strong>batch prediction</strong>. The dosa stall is <strong>online prediction</strong>.</p>
+<p>The key question is always the same: <strong>when</strong> is the prediction computed? Before anyone asks, or at the moment they ask?</p>
+
+<h3>Three kinds of features</h3>
+<p>A <strong>feature</strong> is one input value the model looks at, such as age, last purchase amount or number of logins today. This lesson needs three words.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Type</th><th>What it is</th><th>Recommendation example</th></tr>
+<tr><td>Batch features</td><td>Computed from old data on a schedule, then stored</td><td>Item embeddings, updated now and then</td></tr>
+<tr><td>Online features</td><td>Any feature used while answering a live request. This can include stored batch features fetched at that moment</td><td>Stored item embeddings plus what you are doing now</td></tr>
+<tr><td>Streaming features</td><td>Computed from data that is flowing in continuously</td><td>The list of items you viewed in this session</td></tr>
+</table></div>
+<p>An <strong>embedding</strong> is a list of numbers that describes an item, so that similar items get similar numbers. Every film, product or article gets one.</p>
+
+<h3>Worked example: cosine similarity</h3>
+<p>Say a bank wants to suggest a credit card. Each card has an embedding, prepared earlier (batch). The user's recent activity is also turned into numbers (streaming). To find the closest card, we compare the two lists with <strong>cosine similarity</strong>:</p>
+\[ \text{sim}(u,c)=\frac{u \cdot c}{\lVert u\rVert\,\lVert c\rVert} \]
+<p>Here \(u\) is the user list, \(c\) is the card list, \(u \cdot c\) is the dot product (multiply position by position and add), and \(\lVert u\rVert\) is the length of the list (square each number, add, take the square root). A value near 1 means very similar. A value of 0 means nothing in common.</p>
+<p>Let the three positions be travel, fuel and dining. Take \(u=(1,0,1)\): the user travels and eats out. A travel card is \(c_1=(1,1,1)\) and a fuel card is \(c_2=(0,1,0)\).</p>
+\[ \text{sim}(u,c_1)=\frac{2}{\sqrt2\cdot\sqrt3}\approx 0.82,\qquad \text{sim}(u,c_2)=\frac{0}{\sqrt2\cdot 1}=0 \]
+<p>So we recommend the first card.</p>
+
+<h2 id="batch">Batch prediction (cook in advance)</h2>
+<p><strong>Batch prediction</strong> means predicting for a large set of inputs in one go, on a schedule or on a trigger. The answers are saved in a database, a data warehouse (a big store built for analysis) or a fast in-memory store. Later, the app just looks them up. It is also called <strong>asynchronous prediction</strong>, because the computing is not tied to the moment of the request.</p>
+<p>A streaming service can compute movie suggestions for everyone every few hours. When you log in, your list is already waiting. No model runs while you wait.</p>
+
+<div class="diagram-container"><svg viewBox="0 0 680 310">
+<text x="340" y="22" text-anchor="middle" font-family="'Kalam', cursive" font-size="16" fill="#b8860b">Batch path (work happens before the request)</text>
+<rect x="20" y="40" width="135" height="55" rx="8" fill="#f5f5f0" stroke="#888880"/>
+<text x="87" y="72" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">Scheduler</text>
+<rect x="190" y="40" width="135" height="55" rx="8" fill="#f5f5f0" stroke="#888880"/>
+<text x="257" y="72" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">Read the data</text>
+<rect x="360" y="40" width="135" height="55" rx="8" fill="#fffdf0" stroke="#b8860b"/>
+<text x="427" y="72" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">Run the model</text>
+<rect x="530" y="40" width="135" height="55" rx="8" fill="#f5f5f0" stroke="#888880"/>
+<text x="597" y="72" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">Store answers</text>
+<path d="M155 67 H188 M325 67 H358 M495 67 H528" stroke="#888880" stroke-width="2" fill="none"/>
+<text x="340" y="160" text-anchor="middle" font-family="'Kalam', cursive" font-size="16" fill="#b8860b">Online path (work happens during the request)</text>
+<rect x="20" y="180" width="135" height="55" rx="8" fill="#f5f5f0" stroke="#888880"/>
+<text x="87" y="212" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">User request</text>
+<rect x="190" y="180" width="135" height="55" rx="8" fill="#f5f5f0" stroke="#888880"/>
+<text x="257" y="212" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">API / backend</text>
+<rect x="360" y="180" width="135" height="55" rx="8" fill="#fffdf0" stroke="#b8860b"/>
+<text x="427" y="212" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">Model server</text>
+<rect x="530" y="180" width="135" height="55" rx="8" fill="#f5f5f0" stroke="#888880"/>
+<text x="597" y="212" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a">Feature store</text>
+<path d="M155 207 H188 M325 207 H358 M495 207 H528" stroke="#888880" stroke-width="2" fill="none"/>
+<text x="340" y="275" text-anchor="middle" font-family="'Kalam', cursive" font-size="14" fill="#444444">The answer travels back to the user while they wait</text>
+</svg><p class="diagram-label">Fig 1 — Batch computes early and stores; online computes on demand</p></div>
+
+<h3>A typical batch pipeline</h3>
+<ol>
+<li>A <strong>scheduler</strong> (Airflow or AWS Step Functions) starts the job.</li>
+<li>Data is pulled and cleaned from a data lake or warehouse (for example, files on S3).</li>
+<li>A big-data engine such as Spark splits the work across many machines.</li>
+<li>Each machine runs the model on its share.</li>
+<li>Scores are written to a table (BigQuery, Snowflake).</li>
+<li>Dashboards, marketing tools and apps read that table.</li>
+</ol>
+<p>The slides show this with Spark and MLflow: load the production churn model from the registry, send one copy to every worker, score the whole user table, and write the scores back. <strong>Churn</strong> means a customer leaving you.</p>
+
+<h3>Storing answers when you cannot guess inputs</h3>
+<p>Sometimes you do not know the inputs ahead of time, but you still want a record. The recipe: pick a store (SQL, NoSQL or data lake), define the fields (user ID, time, input features, predicted output), capture each user input, run the model, save input and answer together, and query them later. This helps you audit, study performance and improve the model. Decide how long to keep the data, because storage costs money. Very old data that is rarely read can go to cheap archive storage such as Amazon Glacier.</p>
+
+<h3>Where batch fits</h3>
+<ul>
+<li>Overnight content recommendations.</li>
+<li>Predictive maintenance when nothing needs instant action.</li>
+<li>Marketing: segment customers and plan next week's campaign.</li>
+<li>Weekly demand forecasting for thousands of retail stores.</li>
+<li>Nightly telecom churn scores, monthly financial health reports, long-term economic forecasts, credit risk reports.</li>
+</ul>
+<p>The class compared it with a bank's end-of-day run. Transactions pile up through the day and are processed together after business hours.</p>
+
+<h3>Good and bad of batch</h3>
+<div class="table-wrap"><table class="papers">
+<tr><th>Advantages</th><th>Disadvantages</th></tr>
+<tr><td>Cheap way to deploy</td><td>Only works if delayed answers are acceptable</td></tr>
+<tr><td>Inference code looks like training code, so fewer bugs</td><td>May need big machines or big-data tools</td></tr>
+<tr><td>Users get very fast answers from the stored results</td><td>Answers go stale when behaviour changes</td></tr>
+<tr><td>No live model service to host</td><td>Inputs must be a finite, known set, so free text is a poor fit</td></tr>
+</table></div>
+<p>A new user with no history has no stored answer. A common fallback is a generic suggestion based on stated interests or demographics. For very popular input combinations, you can also <strong>cache</strong> (keep a ready copy of) answers, even inside a real-time system. This is called hot data caching.</p>
+
+<h2 id="online">Online prediction (cook on order)</h2>
+<p><strong>Online prediction</strong>, also called real-time or on-demand prediction, computes the answer when the request arrives. It is <strong>synchronous</strong>: the caller waits for the reply. Usually one record is predicted at a time, at any hour of the day. The usual build is to wrap the model in a web <strong>API</strong> (a doorway that other programs can call, often using REST over HTTP).</p>
+<p>The flow has four steps. The user sends data. The backend passes it to the model and waits. The model predicts. The backend returns the answer.</p>
+
+<h3>Two flavours in the slides</h3>
+<ul>
+<li><strong>Online with only batch features:</strong> the model runs live, but uses values prepared earlier and fetched from a store.</li>
+<li><strong>Online with batch plus streaming features:</strong> the model also uses what is happening right now.</li>
+</ul>
+<p>So "online prediction" and "batch features" can happen together. Online describes <em>when you predict</em>. Batch describes <em>how a feature was made</em>. This is a classic point of confusion.</p>
+
+<h3>Where online fits</h3>
+<p>Card fraud detection is the standard example. You swipe, and the bank must decide before the payment goes through. A nightly job would be far too late. Others are credit scoring, live product recommendations, chatbots, search autocomplete, expense categorisation, ride-hailing price changes, face recognition, quality checks on a factory line, and self-driving vehicles. The last few tolerate very little error.</p>
+
+<h3>Online architecture</h3>
+<p>The pieces are: client, then <strong>load balancer</strong> or API gateway (the person at the door who sends you to a free counter), then <strong>model server</strong> replicas (several copies of the service, using TensorFlow Serving, TorchServe or FastAPI), then a fast <strong>online feature store</strong> (Redis, DynamoDB, Bigtable), a <strong>prediction cache</strong>, and finally monitoring and logs.</p>
+<p>The slide example is a small FastAPI service. It loads a saved model once at start-up, fetches the user's features, builds the input row, predicts, and returns the score together with the model version. Returning the version helps a lot when debugging later.</p>
+<p>The slides say to use this pattern for user-facing predictions, with a latency target under 200 ms, and low to medium <strong>QPS</strong> (queries per second), below about 100K per second unless you scale out. <strong>Latency</strong> is the time from request to answer. An <strong>SLA</strong> (service level agreement) is the promised level of service.</p>
+
+<div class="bm-note"><strong>Professor stressed:</strong> high latency ruins the user experience, like a choppy video. Real-time answers should arrive in milliseconds, or at worst a second or two.</div>
+
+<h2 id="latency">Latency budget and autoscaling</h2>
+<p>A <strong>latency budget</strong> splits your allowed time among the steps. It is like planning your morning to catch a train. Budget here means time, not money.</p>
+\[ T_{total}=T_{fetch}+T_{infer}+T_{overhead}+T_{buffer} \]
+<p>\(T_{fetch}\) is the time to get features, \(T_{infer}\) the model's computing time, \(T_{overhead}\) the time for routing and packing data (serialization), and \(T_{buffer}\) the spare safety margin.</p>
+<p><strong>Worked example</strong> for fraud detection with a 100 ms budget:</p>
+\[ 100 = 40 + 15 + 10 + 35 \ \text{ms} \]
+<p>Notice that fetching features (40 ms) costs much more than running the model (15 ms). So if the service is slow, look at the feature store and network first. Making the model faster may save very little. The sample code fetches features asynchronously for this reason, so the server can do other work while waiting.</p>
+
+<h3>Handling traffic spikes</h3>
+<p><strong>Horizontal scaling</strong> means adding more copies. <strong>Vertical scaling</strong> means making one machine bigger. In Kubernetes, the <strong>Horizontal Pod Autoscaler</strong> (HPA) adds or removes pods (running copies) based on a metric. The slide example keeps between 3 and 50 replicas and targets 60% CPU use. For neural models you might scale on GPU use or on the length of the request queue.</p>
+<p>A little extra beyond the slides, to see how HPA decides:</p>
+\[ R_{new}=\left\lceil R_{now}\times\frac{M_{now}}{M_{target}}\right\rceil \]
+<p>\(R_{now}\) is the current number of replicas, \(M_{now}\) the current average metric, \(M_{target}\) the target, and \(\lceil\cdot\rceil\) means round up. With 4 replicas at 90% CPU and a 60% target, \(R_{new}=\lceil 4\times 90/60\rceil = 6\).</p>
+
+<h3>Good and bad of online</h3>
+<div class="table-wrap"><table class="papers">
+<tr><th>Advantages</th><th>Disadvantages</th></tr>
+<tr><td>Quick to prototype, fits existing REST backends</td><td>Hosting is costly, especially with GPUs</td></tr>
+<tr><td>Immediate, fresh answers</td><td>Always on, so more energy and infrastructure</td></tr>
+<tr><td>Handles open-ended inputs that you cannot list in advance</td><td>Harder to build and run at high volume</td></tr>
+<tr><td>Reacts to new data as it arrives</td><td>Needs real-time monitoring</td></tr>
+</table></div>
+<p>The slides' stacks: credit scoring uses TensorFlow Serving, Redis, FastAPI and Kubernetes. Fraud detection streams transactions through Kafka to a PyTorch model on TorchServe, watched by Prometheus. Expense sorting uses PyTorch on Triton Inference Server with serverless hosting.</p>
+
+<h2 id="streaming">Streaming inference and serving options</h2>
+<p><strong>Streaming inference</strong> predicts on a never-ending flow of data, as each piece arrives. Think of a security guard watching live cameras instead of reviewing yesterday's recording.</p>
+<p>Picture a paint or chemical plant. Sensors report temperature, noise, vibration and toxic gas levels. Cameras check that workers wear safety gear. A model looks at each reading and raises an alarm immediately, for odd machine vibration or a missing helmet. Kafka, or Amazon Kinesis in the cloud, carries the stream.</p>
+
+<h3>Online serving in more detail</h3>
+<p>An online endpoint usually predicts one row in a fraction of a second. It can also accept hundreds or thousands of rows bundled into one request. A maintenance system might send a machine's readings every two hours as one bundle. Bundling means less network traffic, higher <strong>throughput</strong> (work done per second) and lower cost.</p>
+<p><strong>SageMaker Asynchronous Inference</strong> is for large inputs (up to 1 GB) that can wait; the slides quote up to 15 minutes. It can drop to zero running instances when idle, which saves money.</p>
+
+<h3>Interoperability</h3>
+<p><strong>Interoperability</strong> means a model made in one tool can run in another. The trained model (its structure and learned weights) is exported as a stateless function, meaning it remembers nothing between calls. A microservice or a serverless function (AWS Lambda, Azure Functions, Google Cloud Functions) can then run it and scale automatically. Common formats are TensorFlow <strong>SavedModel</strong> and <strong>ONNX</strong>. BigQuery ML models can also be exported as SavedModel.</p>
+
+<h3>Cloud serving infrastructure</h3>
+<p>Cloud providers offer memory-optimised and compute-optimised machines and GPUs. A full GPU running all day is expensive, so SageMaker offered attaching a small slice of accelerator to a CPU machine. One endpoint can also host more than one model. The SageMaker steps are: create a model object, create an endpoint configuration (machine type and count), create the endpoint, and deploy. Google Vertex AI and Azure ML work in a similar way.</p>
+
+<h2 id="choose">How to choose in an exam scenario</h2>
+<div class="table-wrap"><table class="papers">
+<tr><th>Question</th><th>Batch</th><th>Online</th><th>Streaming</th></tr>
+<tr><td>When computed?</td><td>On a schedule</td><td>On each request</td><td>On each event</td></tr>
+<tr><td>Who waits?</td><td>Nobody</td><td>The caller</td><td>Alerts must be quick</td></tr>
+<tr><td>Freshness</td><td>Hours or days old</td><td>Fresh</td><td>Near instant</td></tr>
+<tr><td>Cost and complexity</td><td>Low</td><td>Higher</td><td>High</td></tr>
+<tr><td>Example</td><td>Weekly demand forecast</td><td>Card fraud check</td><td>Plant safety sensors</td></tr>
+</table></div>
+<p>Ask four things. How soon is the answer needed? Do we know the inputs in advance? How fast does the data change? What can we afford? Many real products mix patterns: batch builds item embeddings at night, and an online service combines them with your current clicks.</p>
+
+<div class="bm-note"><strong>Exam tip:</strong> the professor said not to expect plain "define this" questions. Expect scenarios and use cases. So practise saying which serving pattern you would pick <em>and why</em>.</div>
+
+<h2 id="mlaas">ML as a Service and integrated platforms</h2>
+<p><strong>Machine Learning as a Service (MLaaS)</strong> means renting ML tools from a cloud provider. It is like a fully equipped rented kitchen: you bring the recipe.</p>
+<h3>The nine steps</h3>
+<ol>
+<li><strong>Collect and ingest data:</strong> find sources, upload, store in the cloud.</li>
+<li><strong>Pre-process:</strong> clean, transform (scaling, encoding), engineer features.</li>
+<li><strong>Build the model:</strong> use built-in algorithms or bring your own, in notebooks or an IDE.</li>
+<li><strong>Train:</strong> rent CPUs, GPUs or TPUs, tune hyperparameters (settings you choose before training), use AutoML, distribute across machines.</li>
+<li><strong>Evaluate:</strong> accuracy, precision, recall, F1, AUC-ROC, confusion matrix.</li>
+<li><strong>Deploy:</strong> API, batch or edge (on a device near the user), with autoscaling.</li>
+<li><strong>Monitor and manage:</strong> alerts, retraining, versioning.</li>
+<li><strong>Secure and comply:</strong> encryption, access control, protection against attacks.</li>
+<li><strong>User interface:</strong> web portal, APIs and SDKs.</li>
+</ol>
+<p><strong>Integrated ML platforms</strong> in the slides: AWS, Google Cloud, Microsoft Azure, IBM Watson, Oracle Cloud, Alibaba Cloud, SAP, Salesforce Einstein, Databricks and H2O.ai.</p>
+
+<h3>Why use it, and what hurts</h3>
+<p>The benefits are <strong>cost efficiency</strong> (no big upfront hardware, pay for use), <strong>scalability</strong> and <strong>accessibility</strong> (teams with little ML skill can start). The challenges are:</p>
+<ul>
+<li><strong>Data privacy:</strong> sensitive data sits in the cloud, so laws such as GDPR and HIPAA apply. Some countries require data to stay in their region, which is why providers build local data centres.</li>
+<li><strong>Interpretability:</strong> many models are black boxes, which hurts trust.</li>
+<li><strong>Integration:</strong> connecting to old systems takes planning.</li>
+</ul>
+
+<h3>Where industries use it</h3>
+<p>Healthcare (image diagnosis, readmission prediction), finance (fraud, risk, trading), manufacturing (maintenance, quality, supply chain), telecom (network congestion, churn), automotive (driver assistance), marketing (segments, sentiment), education (dropout prediction), real estate (valuation) and HR (screening, retention).</p>
+
+<h3>Four case studies</h3>
+<div class="table-wrap"><table class="papers">
+<tr><th>Who</th><th>Problem</th><th>Solution and result</th></tr>
+<tr><td>Volkswagen of America</td><td>Clumsy paper owner manual</td><td>Vertex AI multimodal assistant in the app. Ask a question, or point the camera at a dashboard light</td></tr>
+<tr><td>UPS Capital</td><td>Losses from failed, stolen or fraudulent deliveries</td><td>A real-time address confidence score before shipping</td></tr>
+<tr><td>Healthcare risk assessment</td><td>Hospitals lack computing to train and refresh risk models</td><td>Secure multi-tenant (shared but separated) serverless pipelines through REST APIs</td></tr>
+<tr><td>Mobiauto</td><td>Matching car buyers to stock and managing ads</td><td>Google Cloud AI shopping consultant: recommendations, ad drafts, lead summaries, more sales</td></tr>
+</table></div>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>A retailer needs next week's demand for 2000 stores. Batch or online? Why?</summary><p>Batch. Nobody needs the answer in milliseconds, the inputs (stores and products) are known in advance, and a scheduled job is cheaper than a live service.</p></details>
+<details><summary>A bank must block fraudulent card payments. Which pattern and which features?</summary><p>Online (synchronous) serving. Combine stored batch features, such as past spending habits, with streaming features, such as the last few transactions.</p></details>
+<details><summary>Your fraud service takes 150 ms against a 100 ms budget. Fetch takes 90 ms and the model 15 ms. What do you fix first?</summary><p>The feature fetch. Use a faster online store, caching, asynchronous or parallel fetching, or place the store closer. Speeding up the model cannot save more than 15 ms.</p></details>
+<details><summary>An app recommends films from a nightly batch job. Users complain the list ignores what they just watched. What is wrong and how do you fix it?</summary><p>The stored predictions are stale. Add an online step that uses session (streaming) features together with the batch embeddings, or run the batch job more often.</p></details>
+<details><summary>Why is batch serving a poor fit for free-text translation?</summary><p>The possible inputs are practically unlimited, so you cannot compute all the answers in advance. It needs online serving.</p></details>
+<details><summary>Can an online prediction system use batch features?</summary><p>Yes. The prediction is made live, while some inputs, such as item embeddings, were computed earlier and are fetched from a store.</p></details>
+<details><summary>A small startup has no ML infrastructure and holds medical data. Should it use MLaaS?</summary><p>It can, for low upfront cost and easy scaling. It must handle privacy and compliance (for example HIPAA or GDPR), data location, encryption and access control, and check how explainable the model needs to be.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2>
+<ul>
+<li>Batch: predict on a schedule, store, look up later. Also called asynchronous.</li>
+<li>Online: predict when asked, caller waits. Also called synchronous or on-demand.</li>
+<li>Streaming: predict on a continuous flow of events.</li>
+<li>Batch features are made earlier; streaming features come from live data; online serving can use both.</li>
+<li>Batch is cheap and simple but can be stale and needs known inputs.</li>
+<li>Online is fresh and flexible but costly and needs monitoring.</li>
+<li>Latency budget: \(T_{total}=T_{fetch}+T_{infer}+T_{overhead}+T_{buffer}\), for example 40 + 15 + 10 + 35 = 100 ms.</li>
+<li>Cosine similarity: \(u\cdot c/(\lVert u\rVert\lVert c\rVert)\).</li>
+<li>Online pieces: gateway or load balancer, model server replicas, feature store, cache, monitoring.</li>
+<li>HPA adds replicas when load rises.</li>
+<li>Export formats such as SavedModel and ONNX make models portable.</li>
+<li>MLaaS gives cost, scale and ease; watch privacy, interpretability and integration.</li>
+</ul></section>
+</div><div class="post-nav"><a href="/bits/mlops-l6.html">&larr; previous</a><a href="/bits/mlops-l8.html">next lesson &rarr;</a></div></article>
+<footer class="footer"><span>&copy; cvam — written in plaintext, served warm</span></footer>
+</div>
+<aside class="toc-panel"><p class="toc-panel-label">// on this page</p><nav id="toc-nav"></nav></aside>
+</div>
+<script src="../posts.js?v=2"></script><script src="../stats.js?v=2"></script><script src="../app.js?v=43"></script><script defer src="../settings.js?v=18"></script><script defer src="../reader.js?v=3"></script>
+</body>
+</html>

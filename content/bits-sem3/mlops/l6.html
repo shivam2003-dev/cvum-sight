@@ -1,0 +1,219 @@
+<!-- title: Deployment Patterns and Pipeline Orchestration -->
+<!-- summary: Where a model can live (inside an app, on a device, on a server or in a stream), and how Airflow, Beam and Kubeflow run the pipelines around it. -->
+<p class="bm-tldr">Deployment means making a model run where users can reach it. This lesson compares the deployment patterns, with their good and bad sides, and then the tools that run ML pipelines.</p>
+
+<h2 id="meaning">1. What "deploy" really means</h2>
+<p>To <strong>deploy</strong> a model is to make it running and accessible. It leaves the <strong>development</strong> environment (your laptop and IDE), goes to <strong>staging</strong> (a test copy of the real setup) and then to <strong>production</strong> (where real users are). In staging you test a lot: functions, integration, load, stress, smoke (a quick "does it even start?" test) and user acceptance.</p>
+<p>"Production" means different things. For one team it is nice plots in a notebook for managers. For another it is a service that millions of people use every day.</p>
+<p>The easy version of deployment looks like this: wrap <code>predict</code> in a POST endpoint with Flask or FastAPI, put the dependencies in a container, and push it to a cloud. You can do that in an hour. It is like cooking for two friends. Running a restaurant is a different job.</p>
+
+<h3>The hard parts</h3>
+<ul>
+<li>Serving millions of users with millisecond <strong>latency</strong> (delay) and high <strong>uptime</strong> (time the service is working).</li>
+<li>Alerting the right person when something breaks, finding the cause and shipping a fix smoothly.</li>
+<li>Handover problems. If one team builds and another deploys, communication is slow and bugs are harder to trace.</li>
+</ul>
+<p>Uptime numbers are easier to feel as downtime:</p>
+<p>\[ D = (1 - A) \times T \]</p>
+<p>Here \(D\) is the allowed downtime, \(A\) is the availability as a fraction and \(T\) is the period. Example: \(A = 0.999\) and \(T\) = a 30-day month (43,200 minutes). Then \(D = 0.001 \times 43{,}200 = 43.2\) minutes per month.</p>
+
+<h3>Four myths</h3>
+<div class="table-wrap"><table class="papers">
+<tr><th>Myth</th><th>Reality</th></tr>
+<tr><td>You deploy only one or two models at a time</td><td>There are often many models and many versions.</td></tr>
+<tr><td>If we do nothing, performance stays the same</td><td>Data changes, so performance drops.</td></tr>
+<tr><td>You will not need to update models much</td><td>You must update them often.</td></tr>
+<tr><td>Most ML engineers need not worry about scale</td><td>Scale matters, especially on your own servers where cloud auto-scaling is not handed to you.</td></tr>
+</table></div>
+
+<h2 id="types">2. What goes into production</h2>
+<p>There are two common deployment types:</p>
+<ul>
+<li><strong>Model-as-a-service</strong> (live scoring): the model sits behind a <strong>REST API</strong> and answers requests in real time.</li>
+<li><strong>Embedded model</strong>: the model is packaged inside an application, which is then published. A batch-scoring app is a common example.</li>
+</ul>
+<p>What you ship is usually code (Python, R or Java) plus data files such as the model. The versions of runtimes and packages must match production, because different versions can change predictions.</p>
+
+<h3>Handling dependencies</h3>
+<p>You have two tools. First, <strong>export</strong> to a portable format such as PMML, PFA, ONNX or POJO. This reduces what production needs. The cost is that each format supports only some algorithms, and the exported model may behave slightly differently. So always compare its predictions with the original.</p>
+<p>Second, <strong>containerize</strong>. A Docker container is a light, self-contained box with exactly what the model needs. Containers also help with <strong>blue-green deployment</strong> (keep the old version "blue" and the new one "green", then switch traffic) and with scaling. <strong>Kubernetes</strong> manages many containers, in the cloud or on your own premises.</p>
+<p>The professor also named other release styles: <strong>rolling update</strong> (replace copies a few at a time), <strong>canary</strong> (give the new version to a small group first), <strong>shadow</strong> (the new model sees real requests but its answers are not shown to users) and <strong>A/B testing</strong> (compare two versions on different users).</p>
+
+<h3>Checklist before production</h3>
+<p>For important customer-facing systems you need a strong <strong>CI/CD</strong> pipeline (automated testing and release):</p>
+<ol>
+<li>Coding, documentation and sign-off standards are met.</li>
+<li>The model is re-created in a production-like environment.</li>
+<li>Accuracy is validated again.</li>
+<li>Explainability checks (why did it predict that?).</li>
+<li>Governance rules are met.</li>
+<li>Data artifacts are checked for quality.</li>
+<li>Resource use is tested under load.</li>
+<li>It is embedded into the bigger application with integration tests.</li>
+</ol>
+<p>Fast, automated deployment beats manual work: quicker releases, more regression testing and fewer errors. Regulated fields such as finance and pharma still need extra checks and often some manual approval.</p>
+
+<h2 id="static">3. Static deployment: inside the app</h2>
+<p>When a query arrives, production turns it into a <strong>feature vector</strong> (a list of numbers describing the input), sends it to the model for <strong>scoring</strong> and returns the result. The question is only where the model lives. There are four patterns.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 250">
+<rect x="240" y="12" width="200" height="46" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<text x="340" y="41" text-anchor="middle" font-family="'Kalam', cursive" font-size="16" fill="#1a1a1a">Where is the model?</text>
+<line x1="340" y1="58" x2="85" y2="110" stroke="#888880"/>
+<line x1="340" y1="58" x2="255" y2="110" stroke="#888880"/>
+<line x1="340" y1="58" x2="425" y2="110" stroke="#888880"/>
+<line x1="340" y1="58" x2="595" y2="110" stroke="#888880"/>
+<rect x="8" y="110" width="155" height="90" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<rect x="178" y="110" width="155" height="90" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<rect x="348" y="110" width="155" height="90" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<rect x="518" y="110" width="155" height="90" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<g font-family="'Kalam', cursive" text-anchor="middle">
+<text x="85" y="138" font-size="16" fill="#b8860b">Static</text>
+<text x="85" y="162" font-size="13" fill="#1a1a1a">built into the</text>
+<text x="85" y="182" font-size="13" fill="#1a1a1a">app installer</text>
+<text x="255" y="138" font-size="16" fill="#b8860b">Dynamic, device</text>
+<text x="255" y="162" font-size="13" fill="#1a1a1a">separate file on</text>
+<text x="255" y="182" font-size="13" fill="#1a1a1a">phone or browser</text>
+<text x="425" y="138" font-size="16" fill="#b8860b">Dynamic, server</text>
+<text x="425" y="162" font-size="13" fill="#1a1a1a">API on VM,</text>
+<text x="425" y="182" font-size="13" fill="#1a1a1a">container, function</text>
+<text x="595" y="138" font-size="16" fill="#b8860b">Streaming</text>
+<text x="595" y="162" font-size="13" fill="#1a1a1a">inside a stream</text>
+<text x="595" y="182" font-size="13" fill="#1a1a1a">processor</text>
+<text x="340" y="233" font-size="14" fill="#444444">Left side: user's machine. Right side: your infrastructure.</text>
+</g>
+</svg><p class="diagram-label">Fig 1 — The four deployment patterns</p></div>
+<p><strong>Static deployment</strong> is like normal software. You build one installable package and the model is a resource inside it. It can live in a DLL file on Windows, a <code>.so</code> shared object on Linux, or a resource location in Java or .NET. Think of a printed map: it is always in your pocket, but updating it means printing again.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Good</th><th>Bad</th></tr>
+<tr><td>Fast, because the app calls the model directly</td><td>ML code and app code are not clearly separated</td></tr>
+<tr><td>User data stays on the device (privacy, saves time)</td><td>Upgrading the model usually means upgrading the whole app</td></tr>
+<tr><td>Works offline</td><td>Special hardware needs, such as a GPU, limit where it can run</td></tr>
+<tr><td>Vendor need not keep the model running; the user does</td><td>That extra hardware rule adds confusion</td></tr>
+</table></div>
+
+<h2 id="device">4. Dynamic deployment on the user's device</h2>
+<p>The app still runs on the user's device, but the model is <strong>not part of the app's binary code</strong>. This gives better <strong>separation of concerns</strong>: you can update the model without updating the whole app. It is like a phone that downloads new offline maps without reinstalling the maps app.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Way</th><th>How it works</th><th>Note</th></tr>
+<tr><td>Model parameters</td><td>Ship only the learned numbers. The device already has a runtime.</td><td>Lightweight TensorFlow for mobile; Apple Core ML.</td></tr>
+<tr><td>Serialized object</td><td>Ship a saved object that the app deserializes.</td><td>The slides say no separate model runtime is needed. The download can be heavy.</td></tr>
+<tr><td>Browser</td><td>The model runs in JavaScript, for example with TensorFlow.js.</td><td>Can train in Python and run in the browser; can use the user's GPU.</td></tr>
+</table></div>
+<p><strong>Good:</strong> fast for the user and less load on your servers.</p>
+<p><strong>Bad:</strong></p>
+<ul>
+<li><strong>Monitoring is hard.</strong> You cannot easily see how the model performs on the device.</li>
+<li><strong>Updates are messy.</strong> Large files, offline users or disabled updates leave people on different versions. Then changing the server side becomes difficult too.</li>
+<li><strong>Exposure.</strong> Others can reverse engineer the model, probe it with inputs to find weaknesses, or shape their data to get the answer they want.</li>
+<li><strong>Browser only:</strong> users download the parameters each time they open the web app, so bandwidth cost and start-up time go up.</li>
+</ul>
+
+<h2 id="server">5. Dynamic deployment on a server</h2>
+<p>Because of those device problems, the <strong>most common</strong> pattern is to keep the model on servers and offer it as a <strong>REST API</strong> or a <strong>gRPC</strong> service (Google's remote procedure call: one program calls a function in another over the network). There are three server options here, plus streaming.</p>
+
+<h3>Virtual machine</h3>
+<p>A <strong>virtual machine (VM)</strong> is a computer made in software, with its own operating system. A web service on it receives the request, runs the model and returns JSON or XML. Flask or FastAPI are usual. TensorFlow Serving offers gRPC serving out of the box. For heavy traffic, run several identical VMs behind a <strong>load balancer</strong> (a traffic police that shares requests). An <strong>autoscaling group</strong> adds or removes VMs with usage.</p>
+<p>A simple way to size it:</p>
+<p>\[ n = \left\lceil \frac{R}{C} \right\rceil \]</p>
+<p>Here \(n\) is the number of machines, \(R\) is the peak requests per second and \(C\) is what one machine can handle. The brackets mean round up. Example: \(R = 950\) and \(C = 200\), so \(n = \lceil 4.75 \rceil = 5\).</p>
+<p><strong>Good:</strong> simple to understand. <strong>Bad:</strong> you maintain servers, virtualization and extra operating systems add overhead, boot is slow, network latency exists, and cost is higher than containers or serverless.</p>
+
+<h3>Container</h3>
+<p>A container also has its own isolated filesystem, CPU, memory and processes. The big difference is that <strong>containers share the host operating system</strong>, while each VM runs its own. VMs are separate houses. Containers are flats in one building that share the plumbing.</p>
+<p>You put the ML system and web service in a container, then an <strong>orchestrator</strong> runs containers on a <strong>cluster</strong> (a group of machines). Kubernetes is the typical choice. Cloud options include AWS Fargate and Google Kubernetes Engine. A <strong>cluster autoscaler</strong> can add or remove machines.</p>
+<p><strong>Good:</strong> uses resources better, scales automatically and can <strong>scale to zero</strong> (no copies running when idle), saving power and money. <strong>Bad:</strong> it is more complicated and needs expertise.</p>
+
+<h3>Serverless</h3>
+<p>You zip the model, feature extractor and scoring code, with a required file and function name, upload it and register it under a name. The cloud runs it when called. Examples are AWS Lambda, Azure Functions and Google Cloud Functions. Servers still exist, but they are not your headache.</p>
+<p><strong>Good:</strong> no servers to provision or patch, scales to thousands of requests per second, synchronous or asynchronous calls, pay only for compute time, and easy canary releases and rollbacks (switch back to the previous function version).</p>
+<p><strong>Bad:</strong> provider limits on run time, zip size and RAM; heavy ML libraries may not fit; usually no GPU for deep models.</p>
+<p>A simplified cost idea is:</p>
+<p>\[ \text{Cost} = N \times t \times p \]</p>
+<p>Here \(N\) is the number of calls, \(t\) is seconds per call and \(p\) is the price per second. With a made-up price \(p = 0.00002\) dollars, \(N = 1{,}000{,}000\) and \(t = 0.2\) gives \(1{,}000{,}000 \times 0.2 \times 0.00002 = 4\) dollars. Real bills also depend on memory size and request fees.</p>
+
+<div class="table-wrap"><table class="papers">
+<tr><th>Point</th><th>VM</th><th>Container</th><th>Serverless</th></tr>
+<tr><td>Operating system</td><td>One per VM</td><td>Shared</td><td>Hidden from you</td></tr>
+<tr><td>Effort</td><td>Maintain servers</td><td>Learn orchestration</td><td>Very low</td></tr>
+<tr><td>Cost</td><td>Higher</td><td>Lower</td><td>Pay per use</td></tr>
+<tr><td>Main limit</td><td>Slow and heavy</td><td>Complex</td><td>Size, time, RAM, GPU</td></tr>
+</table></div>
+
+<h2 id="streaming">6. Model streaming</h2>
+<p>With a REST API, each model has its own API. Suppose a news article needs a topic, the named entities (people, places) and a summary. The client must call three APIs and send the article three times. One model's output may also feed another model.</p>
+<p><strong>Streaming</strong> turns this around. The models and code are registered in a <strong>stream-processing engine</strong> (Apache Storm, Spark, Flink), or packaged as an app using a <strong>stream-processing library</strong> (Apache Samza, Kafka Streams, Akka Streams). Data flows in as an endless stream through a <strong>topology</strong> (a fixed map of processing steps, called nodes). Each node transforms the data and then sends it to another node, to the client, or to a database or file.</p>
+<p>REST is like visiting three counters yourself. Streaming is a conveyor belt that carries your item past all three.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 220">
+<rect x="10" y="85" width="100" height="50" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<rect x="160" y="85" width="120" height="50" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<rect x="360" y="15" width="130" height="46" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<rect x="360" y="87" width="130" height="46" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<rect x="360" y="159" width="130" height="46" rx="10" fill="#fffdf0" stroke="#b8860b"/>
+<rect x="560" y="85" width="110" height="50" rx="10" fill="#f5f5f0" stroke="#888880"/>
+<g stroke="#888880" stroke-width="1.5">
+<line x1="110" y1="110" x2="160" y2="110"/>
+<line x1="280" y1="110" x2="360" y2="38"/>
+<line x1="280" y1="110" x2="360" y2="110"/>
+<line x1="280" y1="110" x2="360" y2="182"/>
+<line x1="490" y1="38" x2="560" y2="110"/>
+<line x1="490" y1="110" x2="560" y2="110"/>
+<line x1="490" y1="182" x2="560" y2="110"/>
+</g>
+<g font-family="'Kalam', cursive" text-anchor="middle" font-size="15" fill="#1a1a1a">
+<text x="60" y="115">Article</text>
+<text x="220" y="115">Clean text</text>
+<text x="425" y="43">Topic model</text>
+<text x="425" y="115">Entity model</text>
+<text x="425" y="187">Summary model</text>
+<text x="615" y="115">Output</text>
+</g>
+</svg><p class="diagram-label">Fig 2 — A stream topology: one input, several models, one combined result</p></div>
+
+<h2 id="orchestration">7. Orchestration: Airflow, Beam and Kubeflow</h2>
+<p>An ML system has many stages: ingest data, process, store, train, validate, test, release, CI/CD and monitor. <strong>Orchestration</strong> is like a music conductor: it makes each part start at the right time.</p>
+<p>You need it for repeated runs, correct order, connecting components, passing outputs from one task to the next, retries when something fails, and version and release control. It also helps with:</p>
+<ul>
+<li><strong>Interoperability:</strong> many data sources, languages, frameworks and platforms in one workflow.</li>
+<li><strong>Scalability:</strong> big data, batch or real time, distributed and hybrid setups.</li>
+<li><strong>Monitoring and traceability:</strong> data quality, model and system performance, bottlenecks across stages, and pay-as-you-go efficiency.</li>
+</ul>
+<p>Tools include Apache Beam, Airflow, Kubeflow, Dagster, MLRun, Prefect and Argo.</p>
+<p>A <strong>DAG</strong> (Directed Acyclic Graph) is a map of tasks with one-way arrows and no loops. For example: load data, then clean, then train, then evaluate. Tasks that do not depend on each other can run in parallel.</p>
+
+<h3>The three main tools</h3>
+<p><strong>Apache Beam</strong> is for <em>data processing</em> pipelines, both batch and stream, with one unified API. It has connectors for storage, databases and messaging, SDKs in several languages and can move across infrastructure. Google Dataflow is based on it.</p>
+<p><strong>Apache Airflow</strong> manages tasks and dependencies through DAGs. It is used for ETL (extract, transform, load), feature engineering, training and tuning (for example with Optuna or Hyperopt) and reproducible workflows. <em>Choose it</em> when your team already runs Airflow and ML is an extension. <em>Avoid it</em> if you want ML-specific patterns or asset-level caching (reusing saved results of each data or model item). Add a model registry and serving tool. It is general purpose, so caching and partial re-runs are more manual.</p>
+<p><strong>Kubeflow</strong> is a Kubernetes-native platform for the whole ML life cycle. <strong>Kubeflow Pipelines</strong> run workflows as DAGs, training operators do distributed training, <strong>Katib</strong> tunes hyperparameters, <strong>KServe</strong> (earlier KFServing) serves and scales models, and ML Metadata records experiments. <em>Choose it</em> when you run Kubernetes and need ML-focused pipelines with GPU scheduling for many teams. <em>Avoid it</em> if you have no Kubernetes team or want to develop locally first. Local development is weaker, and upgrades can break things. MLflow can be added for tracking and registry.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Job</th><th>Beam</th><th>Airflow</th></tr>
+<tr><td>Data ingestion and transformation</td><td>Does it itself</td><td>Schedules it; Beam or Spark do the heavy work</td></tr>
+<tr><td>Model training</td><td>Feeds processed data to training</td><td>Schedules the training steps</td></tr>
+<tr><td>Streaming</td><td>Strong, real time</td><td>Limited; mainly batch</td></tr>
+<tr><td>Workflow orchestration</td><td>Implicit in the data pipeline</td><td>Built for it</td></tr>
+<tr><td>Retraining</td><td>Can trigger from data streams</td><td>Triggers on schedule or external events</td></tr>
+</table></div>
+
+<div class="bm-note"><strong>Exam tip from class:</strong> the professor said not to expect plain "define, how, what, why" questions. He expects scenario-based ones, like problems at work. So practise choosing a pattern and giving reasons. He also pointed to the labs for the end-to-end MLOps flow.</div>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>A medical app must work in villages with no internet and keep patient data private. Which pattern?</summary><p>On-device deployment. Static works offline and keeps data local. If the model changes often, use dynamic on-device deployment so only the model file is updated when a connection is available.</p></details>
+<details><summary>Users of your app run very different model versions and you cannot see their accuracy. What went wrong and what would you change?</summary><p>Dynamic on-device deployment has weak monitoring and uneven updates. Move to server deployment behind an API, where there is one controlled version and you can monitor it.</p></details>
+<details><summary>A small team has rare, short requests and no operations staff. What do you choose, and what must you check?</summary><p>Serverless. You pay only for use and manage no servers. Check zip size, RAM, run-time limits and whether a GPU is needed.</p></details>
+<details><summary>Traffic is high and variable, the model needs heavy libraries, and you want to save money when idle. Choose and justify.</summary><p>Containers on Kubernetes. Dependencies are packaged, it autoscales and can scale to zero. The price is complexity.</p></details>
+<details><summary>Each incoming event must pass through fraud, risk and category models in real time. Pattern?</summary><p>Model streaming. Put the models as nodes in one topology on a tool such as Flink or Kafka Streams, so the event is not sent to three separate APIs.</p></details>
+<details><summary>Your company already runs Airflow for data pipelines. Should you move to Kubeflow for one new model?</summary><p>Usually no. Extend the existing DAGs and add a model registry and serving tool. Consider Kubeflow if you run Kubernetes and need ML-specific, GPU-scheduled pipelines.</p></details>
+<details><summary>An exported ONNX or PMML model gives slightly different predictions in production. Why, and what do you do?</summary><p>Portable formats support limited operations and can behave subtly differently. Compare outputs on test data before release, or ship the original model in a container with pinned versions.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>Deploy: make the model running and accessible; dev, staging, production.</li>
+<li>Two types: model-as-a-service (live API) and embedded model.</li>
+<li>Patterns: static, dynamic on device, dynamic on server, streaming.</li>
+<li>Static: fast, private, offline; hard to update.</li>
+<li>Device: parameters, serialized object or browser; hard to monitor, easy to copy and probe.</li>
+<li>Server (most common): VM, container or serverless, via REST or gRPC.</li>
+<li>VM has its own OS; containers share the OS and can scale to zero.</li>
+<li>Serverless: pay per use, easy rollback; limits on size, time, RAM, GPU.</li>
+<li>Streaming: data flows through a topology of model nodes.</li>
+<li>Beam processes data; Airflow orchestrates DAGs; Kubeflow is the ML platform on Kubernetes.</li>
+<li>\( D = (1-A)\times T \), \( n = \lceil R/C \rceil \), \( \text{Cost} = N \times t \times p \).</li>
+</ul></section>

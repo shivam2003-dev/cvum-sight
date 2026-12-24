@@ -1,0 +1,130 @@
+<!-- title: Retrieval-Augmented Generation (RAG) -->
+<!-- summary: How a language model answers from your own documents, and when to use naive, graph or agentic RAG. -->
+<p class="bm-tldr">RAG means "look it up first, then answer". We cover the basic pipeline, retrieval tricks, graph, agentic and multimodal RAG, and how to score it.</p>
+
+<h2 id="why">Why RAG exists</h2>
+<p>A large language model (LLM) is like a well-read friend who stopped reading on a certain date. Ask about your company's travel policy and your friend has never seen it, yet may still answer with full confidence.</p>
+<p><strong>Retrieval-Augmented Generation (RAG)</strong> turns a closed-book exam into an open-book one. The system <em>retrieves</em> relevant text, <em>augments</em> the question with it, and the model <em>generates</em> the answer. This helps with:</p>
+<ul>
+<li><strong>Hallucination:</strong> invented facts that sound right.</li>
+<li><strong>Knowledge cutoff:</strong> nothing after the training data ends.</li>
+<li><strong>No source:</strong> RAG can point to the passage it used.</li>
+<li><strong>Private knowledge:</strong> your documents were never in the training data.</li>
+</ul>
+<p>The other option is <strong>fine-tuning</strong> (training the model further on your examples). It costs more and must be repeated when data changes. With RAG you just update the documents.</p>
+
+<h2 id="pipeline">Naive RAG: the basic pipeline</h2>
+<p><strong>Naive RAG</strong> (vector RAG) has an offline indexing phase and an online query phase.</p>
+<div class="diagram-container"><svg viewBox="0 0 680 210">
+<g font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a" text-anchor="middle">
+<text x="80" y="20" fill="#b8860b">Index once</text>
+<rect x="15" y="30" width="130" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="80" y="58">Documents</text>
+<rect x="190" y="30" width="120" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="250" y="58">Chunks</text>
+<rect x="355" y="30" width="120" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="415" y="58">Embeddings</text>
+<rect x="520" y="30" width="145" height="45" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="592" y="58">Vector database</text>
+<path d="M145 52H190M310 52H355M475 52H520" stroke="#888880" stroke-width="2"/>
+<text x="80" y="122" fill="#b8860b">Every question</text>
+<rect x="15" y="135" width="130" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="80" y="163">Question</text>
+<rect x="190" y="135" width="120" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="250" y="163">Embed it</text>
+<rect x="355" y="135" width="120" height="45" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="415" y="163">Top-K chunks</text>
+<rect x="520" y="135" width="145" height="45" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="592" y="163">LLM writes answer</text>
+<path d="M145 157H190M310 157H355M475 157H520M560 75V105H415V135" stroke="#888880" stroke-width="2" fill="none"/>
+</g></svg><p class="diagram-label">Fig 1 — Index once, then retrieve and generate</p></div>
+<ol>
+<li><strong>Ingest:</strong> pull text out of PDFs, pages or databases.</li>
+<li><strong>Chunk:</strong> cut it into small pieces.</li>
+<li><strong>Embed:</strong> turn each chunk into an <strong>embedding</strong>, a list of numbers that captures meaning.</li>
+<li><strong>Index:</strong> store vectors and text in a vector database (FAISS, Chroma, Qdrant, Milvus, Pinecone).</li>
+<li><strong>Retrieve:</strong> embed the question and fetch the <strong>top-K</strong> (K best) chunks.</li>
+<li><strong>Generate:</strong> put those chunks in the prompt and ask the LLM to answer from them.</li>
+</ol>
+<p>Vectors are only for <em>searching</em>. What goes into the prompt is the original <em>text</em>.</p>
+<div class="bm-note">Stressed in class: use the <strong>same embedding model</strong> for documents and questions.</div>
+
+<h2 id="chunking">Chunking</h2>
+<p>One vector for a whole book would be a blurry average, so we cut it up.</p>
+<div class="table-wrap"><table class="papers">
+<tr><th>Strategy</th><th>How it cuts</th></tr>
+<tr><td>Fixed-size</td><td>Every N tokens or sentences, often with overlap</td></tr>
+<tr><td>Recursive</td><td>By paragraph, then sentence, then word</td></tr>
+<tr><td>Semantic</td><td>Keeps sentences with similar meaning together</td></tr>
+<tr><td>Proposition</td><td>One standalone fact per chunk</td></tr>
+</table></div>
+<p><strong>Overlap</strong> repeats the end of one chunk at the start of the next, so a border sentence is not lost. Number of fixed chunks:</p>
+\[ n = \left\lceil \frac{N-o}{s-o} \right\rceil \]
+<p>\(N\) = total tokens, \(s\) = chunk size, \(o\) = overlap, \(\lceil\ \rceil\) = round up. With \(N=2000, s=500, o=50\): \(\lceil 1950/450\rceil = 5\) chunks.</p>
+
+<h2 id="retrieval">Finding the right chunks</h2>
+<p><strong>Dense retrieval</strong> compares embeddings with <strong>cosine similarity</strong>:</p>
+\[ \cos(q,d) = \frac{q\cdot d}{\lVert q\rVert\,\lVert d\rVert} \]
+<p>\(q\) = question vector, \(d\) = chunk vector. For \(q=(1,2,0)\), \(d_1=(2,3,0)\), \(d_2=(0,1,3)\): \(\cos(q,d_1)=8/(\sqrt5\sqrt{13})=0.99\) and \(\cos(q,d_2)=2/(\sqrt5\sqrt{10})=0.28\). Pick \(d_1\).</p>
+<p><strong>Sparse retrieval</strong> (TF-IDF, BM25) matches actual words, which is best for exact strings like a course code. <strong>Hybrid retrieval</strong> uses both and can merge the lists with <strong>Reciprocal Rank Fusion</strong>:</p>
+\[ \text{RRF}(d)=\sum_r \frac{1}{k+\text{rank}_r(d)} \]
+<p>\(r\) = each ranked list, \(k\) = smoothing constant (often 60). Chunk A ranked 1 and 3 scores \(1/61+1/63=0.0323\). Chunk B ranked 2 and 1 scores \(0.0325\), so B wins.</p>
+<p><strong>Maximal Marginal Relevance (MMR)</strong> avoids fetching the same thing twice:</p>
+\[ \text{MMR}(d)=\lambda\,\text{sim}(d,q)-(1-\lambda)\max_{s\in S}\text{sim}(d,s) \]
+<p>\(S\) = chunks already picked, \(\lambda\) = balance between relevance and variety. With \(\lambda=0.7\): X (relevance 0.85, overlap 0.95) scores \(0.31\); Y (relevance 0.70, overlap 0.20) scores \(0.43\). Pick Y.</p>
+<p>A <strong>re-ranker</strong> (cross-encoder) can then read question and chunk together for a more careful second ranking.</p>
+
+<h2 id="graph">Graph RAG</h2>
+<p>A <strong>knowledge graph</strong> stores <strong>entities</strong> as nodes and <strong>relations</strong> as edges, for example (Ravi, supervised by, Dr Rao). Naive RAG struggles with <strong>multi-hop</strong> questions that join several facts. A graph just follows the path.</p>
+<ol>
+<li><strong>Build:</strong> an LLM extracts entities and relations; related nodes form <strong>communities</strong> with summaries.</li>
+<li><strong>Store:</strong> in a graph database such as Neo4j (queried with <strong>Cypher</strong>).</li>
+<li><strong>Query:</strong> local questions walk the graph; global "main themes" questions use community summaries.</li>
+</ol>
+<p>Good: multi-hop reasoning and explainable paths. Bad: slow and costly to build, and it can miss relations.</p>
+
+<h2 id="agentic">Agentic RAG</h2>
+<p>Here an LLM acts as an <strong>agent</strong>: it decides what to retrieve, from where, and whether the result is good enough. It has memory, tools, planning and reflection (checking its own work).</p>
+<div class="diagram-container"><svg viewBox="0 0 680 160">
+<g font-family="'Kalam', cursive" font-size="14" fill="#1a1a1a" text-anchor="middle">
+<rect x="20" y="30" width="110" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="75" y="58">Question</text>
+<rect x="175" y="30" width="110" height="45" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="230" y="58">Plan</text>
+<rect x="330" y="30" width="130" height="45" rx="8" fill="#f5f5f0" stroke="#888880"/><text x="395" y="58">Use tools</text>
+<rect x="505" y="30" width="130" height="45" rx="8" fill="#fffdf0" stroke="#b8860b"/><text x="570" y="58">Good enough?</text>
+<path d="M130 52H175M285 52H330M460 52H505" stroke="#888880" stroke-width="2"/>
+<path d="M570 75V115H230V75" stroke="#b8860b" stroke-width="2" fill="none"/>
+<text x="400" y="138" fill="#b8860b">no: try again, with a maximum loop count</text>
+</g></svg><p class="diagram-label">Fig 2 — The agentic loop</p></div>
+<div class="table-wrap"><table class="papers">
+<tr><th></th><th>Naive</th><th>Graph</th><th>Agentic</th></tr>
+<tr><td>Search</td><td>Similarity</td><td>Graph walk</td><td>Multi-step tools</td></tr>
+<tr><td>Reasoning</td><td>Single hop</td><td>Multi-hop</td><td>Loops</td></tr>
+<tr><td>Cost</td><td>Low</td><td>High to build</td><td>High per query</td></tr>
+<tr><td>Use for</td><td>FAQs</td><td>Relations</td><td>Research, many sources</td></tr>
+</table></div>
+<div class="bm-note">From class: start with naive RAG. Add a graph only if you need relationships, agents only if nothing simpler works. Always cap the agent loop.</div>
+
+<h2 id="multi">Multimodal RAG, uses and evaluation</h2>
+<p><strong>Multimodal RAG</strong> retrieves images, tables or audio too. A model such as CLIP puts text and images into one shared vector space, so a text question can find a picture.</p>
+<p>Typical uses: medicine (graph), law (hybrid with citations), finance research (agentic), customer support (agentic with live data), shopping (multimodal).</p>
+<p><strong>RAGAS</strong> scores a RAG system:</p>
+<ul>
+<li><strong>Faithfulness</strong> = claims supported by the context / all claims. 4 of 5 gives 0.8.</li>
+<li><strong>Answer relevancy:</strong> does the answer address the question?</li>
+<li><strong>Context precision:</strong> are useful chunks ranked high?</li>
+<li><strong>Context recall</strong> = needed facts found / all needed facts.</li>
+</ul>
+<p>Low context scores point to the retriever; low faithfulness or relevancy points to the generator or prompt.</p>
+
+<h2 id="check">Check yourself</h2>
+<details><summary>1. Why RAG instead of fine-tuning for HR policies?</summary><p>Policies are private and change. RAG needs only a document update, costs less and can cite the source.</p></details>
+<details><summary>2. List the steps of naive RAG.</summary><p>Ingest, chunk, embed, index; then embed the query, retrieve top-K, augment, generate.</p></details>
+<details><summary>3. How many chunks for 1000 tokens, size 300, overlap 50?</summary><p>\(\lceil 950/250\rceil = 4\).</p></details>
+<details><summary>4. Vector search returns the wrong course for an exact course code. Fix?</summary><p>Hybrid search: add BM25 and fuse the two rankings.</p></details>
+<details><summary>5. Which RAG links drugs, genes and diseases?</summary><p>Graph RAG: relational, multi-hop, explainable.</p></details>
+<details><summary>6. How does agentic RAG differ from naive RAG?</summary><p>Naive is a fixed one-shot pipeline. Agentic plans, picks tools, checks and retries, at higher cost.</p></details>
+<details><summary>7. 6 of 8 claims are supported. Faithfulness?</summary><p>0.75.</p></details>
+
+<section class="cram"><h2 id="cram">Remember this</h2><ul>
+<li>RAG = retrieve, augment, generate.</li>
+<li>Reduces hallucination, handles private and fresh data, gives sources, no retraining.</li>
+<li>Pipeline: load, chunk, embed, index, retrieve top-K, generate.</li>
+<li>Same embedding model for documents and query.</li>
+<li>Dense = meaning; sparse (BM25) = words; hybrid = both, fused with RRF \(\sum 1/(k+\text{rank})\).</li>
+<li>MMR balances relevance and variety.</li>
+<li>Graph RAG: multi-hop, explainable, costly to build.</li>
+<li>Agentic RAG: plan, act, check, capped loop.</li>
+<li>RAGAS: faithfulness, answer relevancy, context precision and recall.</li>
+</ul></section>

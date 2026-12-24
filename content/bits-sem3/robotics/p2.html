@@ -1,0 +1,93 @@
+<!-- title: Mid-sem 2026, Set 2 (solved) -->
+<!-- summary: Hospital delivery robot with log-odds mapping, beam sensor model, technique choices, dynamic environments and a discrete Bayes filter. -->
+<p class="bm-tldr">Mid-semester test (EC-2 Regular, Set 2), 20 June 2026. Closed book, 30% weightage, 2 hours, 4 questions, 30 marks.</p>
+<p><strong>The story used in every question:</strong> a hospital robot delivers medicine using LiDAR and a pre-built corridor map. At midnight corridors are empty and doors closed. At 10 AM people and stretchers move, carts block passages, doors are open and some landmarks are hidden.</p>
+
+<h2 id="q1">Question 1: Occupancy grid and beam model (9 marks)</h2>
+<div class="question">
+<p>Initial \(2\times2\) log-odds grid: (0,0) = −1, (0,1) = 2, (1,0) = 2, (1,1) = 1. From pose (1,0), three rays give:</p>
+<div class="table-wrap"><table class="papers"><tr><th>Ray</th><th>Hits cell</th><th>\(P(\text{occ}\mid z)\)</th></tr><tr><td>1</td><td>(1,1)</td><td>0.6</td></tr><tr><td>2</td><td>(0,0)</td><td>0.5</td></tr><tr><td>3</td><td>(1,1)</td><td>0.9</td></tr></table></div>
+<p>(a) "Compute updated log-odds after two iterations in the given order"; give the final grid and probabilities.</p>
+<p>(b) Beam model with \( \lambda=5,\ \eta=10,\ \sigma=2 \):</p>
+<div class="table-wrap"><table class="papers"><tr><th>Beam</th><th>\(z\)</th><th>\(z^*\)</th><th>hit?</th><th>short?</th><th>rand?</th></tr><tr><td>1</td><td>11 m</td><td>10 m</td><td>yes</td><td>no</td><td>no</td></tr><tr><td>2</td><td>100 m (max)</td><td>15 m</td><td>no</td><td>no</td><td>no</td></tr><tr><td>3</td><td>5 m</td><td>10 m</td><td>no</td><td>no</td><td>yes</td></tr></table></div>
+<p>(c) Defend or contradict: "Inverse occupancy mapping suits this hospital robot better than a forward model."</p>
+</div>
+
+<h3>(a) Log-odds update [3 marks]</h3>
+<div class="bm-note">The paper says "two iterations" but lists three rays. We apply all three in order, and the table also shows the value after two, so both readings are covered.</div>
+\[ l_t=l_{t-1}+\ln\frac{p}{1-p}-l_0,\qquad l_0=0 \]
+<div class="table-wrap"><table class="papers"><tr><th>Step</th><th>Cell</th><th>Added</th><th>New \(l\)</th></tr>
+<tr><td>Ray 1</td><td>(1,1)</td><td>\(\ln1.5=0.405\)</td><td>1.405</td></tr>
+<tr><td>Ray 2</td><td>(0,0)</td><td>\(\ln1=0\)</td><td>−1</td></tr>
+<tr><td>Ray 3</td><td>(1,1)</td><td>\(\ln9=2.197\)</td><td>3.603</td></tr></table></div>
+<p>Use \( p=\dfrac{1}{1+e^{-l}} \).</p>
+<div class="table-wrap"><table class="papers"><tr><th>Cell</th><th>Final \(l\)</th><th>\(P(\text{occupied})\)</th></tr><tr><td>(0,0)</td><td>−1</td><td>0.269</td></tr><tr><td>(0,1)</td><td>2</td><td>0.881</td></tr><tr><td>(1,0)</td><td>2</td><td>0.881</td></tr><tr><td>(1,1)</td><td>3.603</td><td>0.973</td></tr></table></div>
+<p>After only two rays, (1,1) would be 1.405 (\(p=0.803\)) and the other cells the same.</p>
+
+<h3>(b) Beam model [3 marks]</h3>
+<p>Assumption: the paper gives no mixture weights, so each beam uses only its own component. \(z_{max}=100\) m. \( \eta \) is the normaliser of the hit Gaussian. \( \lambda \) belongs to the short model, which no beam uses.</p>
+<p><strong>Beam 1 (hit):</strong></p>
+\[ p_{hit}=\eta\,\frac{1}{\sigma\sqrt{2\pi}}e^{-\frac{(z-z^*)^2}{2\sigma^2}} \]
+\[ =10\times0.1995\times e^{-1/8}=1.760 \]
+<p><strong>Beam 2 (max reading, no box ticked):</strong> it is the max-range case, so \( p_{max}=1 \).</p>
+<p><strong>Beam 3 (random):</strong> \( p_{rand}=1/z_{max}=0.01 \).</p>
+\[ P(z\mid x)=1.760\times1\times0.01=\mathbf{0.0176} \]
+<p>If you use the class example weights (\(w_{hit}=0.8,\ w_{max}=0.05,\ w_{rand}=0.05\)), the answer becomes \( (0.8\times1.760)(0.05)(0.05\times0.01)=3.5\times10^{-5} \). Always write your assumption.</p>
+
+<h3>(c) Inverse vs forward model [3 marks]</h3>
+<p><strong>Defend.</strong> The inverse model updates each cell \( p(m_i\mid z_{1:t},x_{1:t}) \) recursively with cheap log-odds, so open doors, carts and people are reflected in real time while the robot moves. A forward model searches for the whole map that best explains all measurements together (more consistent, but batch and slow), which does not suit a changing corridor; the price is that the inverse model treats cells as independent.</p>
+
+<h2 id="q2">Question 2: Choose the best technique (6 marks)</h2>
+<div class="question">
+<p>For the hospital, pick one in each pair with at most 3 sentences: (a) Correlation-based vs feature-based sensor model. (b) Monte Carlo vs Markov localization. (c) Location-based vs feature-based map.</p>
+</div>
+
+<h3>(a) Correlation-based sensor model [2 marks]</h3>
+<p>The robot has only LiDAR and a pre-built map, and it can match its local grid (walls and corridor shape) against that map. Corridor landmarks are partly hidden and doors have changed, so a few extracted features may be missing, while many wall cells still agree.</p>
+
+<h3>(b) Monte Carlo localization [2 marks]</h3>
+<p>Corridors look alike and objects move, so the belief can have several peaks, which particles represent well. It puts computation only where the robot is likely to be, while a Markov grid over all hospital corridors is costly in real time.</p>
+
+<h3>(c) Location-based map [2 marks]</h3>
+<p>The robot must navigate safely around carts, open doors and people, so it needs free and occupied space for every location. A feature map lists only landmarks, several of which are hidden at 10 AM.</p>
+
+<h2 id="q3">Question 3: Why localization gets harder by day (7 marks)</h2>
+<div class="question">
+<p>(a) Why can accuracy drop although all sensors work? (b) Evaluate: "More objects mean more measurements, so localization should improve." (c) How does the localization problem differ between midnight and 10 AM?</p>
+</div>
+
+<h3>(a) [2 marks]</h3>
+<p>Localization compares the measurement with what the <em>map</em> predicts. At 10 AM the world no longer matches the map: people, carts, open doors and hidden landmarks. The sensor reports the truth correctly, but that truth is not in the map, so the likelihood \( p(z\mid x,m) \) is low or misleading.</p>
+
+<h3>(b) [3 marks]</h3>
+<p><strong>The statement is wrong.</strong></p>
+<ul>
+<li>Only measurements of <em>mapped, stable</em> objects carry information about the pose.</li>
+<li>Moving people and carts give unexpected short readings. They act as outliers, not as evidence.</li>
+<li>They also block the walls and landmarks behind them, so useful readings decrease.</li>
+<li>In state estimation the belief then becomes wider or multi-peaked, or confidently wrong if outliers are trusted.</li>
+</ul>
+<p>Fix: reject outliers, use the short-reading part of the beam model, or filter dynamic objects.</p>
+
+<h3>(c) [2 marks]</h3>
+<div class="table-wrap"><table class="papers"><tr><th></th><th>Midnight</th><th>10 AM</th></tr><tr><td>Environment</td><td>Static, matches map</td><td>Dynamic, differs from map</td></tr><tr><td>Problem</td><td>Mostly position tracking</td><td>Tracking with outliers and possible ambiguity</td></tr><tr><td>Belief</td><td>One sharp peak</td><td>Wider, maybe several peaks</td></tr><tr><td>Method</td><td>Simple filter is enough</td><td>Particle filter with outlier rejection</td></tr></table></div>
+
+<h2 id="q4">Question 4: Discrete Bayes filter in a corridor (8 marks)</h2>
+<div class="question">
+<p>Four cells C1 to C4, prior 0.25 each. Command "move right": moves one cell with probability 0.7, stays with 0.3. Sensor likelihoods \(P(z\mid C)\): C1 0.1, C2 0.2, C3 0.6, C4 0.1.</p>
+<p>(a) Predicted belief. (b) Posterior belief. (c) Why does the measurement update change uncertainty? Use likelihood and normalisation.</p>
+</div>
+
+<h3>(a) Prediction [3 marks]</h3>
+<p>Assumption: C4 is the last cell, so from C4 the robot stays in C4.</p>
+\[ \overline{bel}(C_i)=\sum_j P(C_i\mid u,C_j)\,bel(C_j) \]
+\[ \begin{aligned} P'(C_1)&amp;=0.3(0.25)=0.075\\ P'(C_2)&amp;=0.7(0.25)+0.3(0.25)=0.25\\ P'(C_3)&amp;=0.7(0.25)+0.3(0.25)=0.25\\ P'(C_4)&amp;=0.7(0.25)+1(0.25)=0.425 \end{aligned} \]
+<p>Check: the sum is 1.</p>
+
+<h3>(b) Correction [2 marks]</h3>
+\[ P(C_i\mid z)=\eta\,P(z\mid C_i)\,P'(C_i) \]
+<div class="table-wrap"><table class="papers"><tr><th></th><th>C1</th><th>C2</th><th>C3</th><th>C4</th></tr><tr><td>\(P'\)</td><td>0.075</td><td>0.25</td><td>0.25</td><td>0.425</td></tr><tr><td>×likelihood</td><td>0.0075</td><td>0.05</td><td>0.15</td><td>0.0425</td></tr><tr><td>Posterior</td><td>0.03</td><td>0.20</td><td><strong>0.60</strong></td><td>0.17</td></tr></table></div>
+<p>The sum of products is 0.25, so \( \eta=1/0.25=4 \).</p>
+
+<h3>(c) [3 marks]</h3>
+<p>Motion spreads or shifts belief but adds no information from the world. The <strong>likelihood</strong> \( P(z\mid C_i) \) says how well each cell explains the reading near the pharmacy; C3 explains it 6 times better than C1 or C4, so multiplying moves belief towards C3. <strong>Normalisation</strong> divides by the total evidence so the values again sum to 1. The belief changes from "C4 most likely (0.425)" to "C3 clearly most likely (0.60)", so uncertainty falls.</p>

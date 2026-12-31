@@ -22,7 +22,7 @@ const POSTS = [
     cat: "security",
     tags: ["security", "post-quantum", "nist", "cryptography", "p-256", "rsa"],
     time: 22,
-    words: 4350,
+    words: 4358,
     excerpt: "On December 30, 2026 NIST replaced its 2030 and 2035 dates. P-256 and Ed25519 are deprecated now and disallowed after 2027, RSA and P-384 follow in 2028 and 2032. What each status means, the full algorithm table, where these algorithms hide in your stack, and a plan."
   },
   {

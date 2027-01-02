@@ -26,12 +26,23 @@
       if (!sidebar.id) sidebar.id = "site-sidebar";
       if (!sidebar.hasAttribute("aria-label")) sidebar.setAttribute("aria-label", "Site navigation");
       var primaryNav = sidebar.querySelector("nav");
+      // "Hire me" goes next to About on every page that uses the shared sidebar.
+      // The About link may already point at the portfolio, so find it by its label.
+      var aboutLink = primaryNav && Array.from(primaryNav.querySelectorAll("a")).find(function (a) { return a.textContent.trim() === "About"; });
+      if (aboutLink && !primaryNav.querySelector('a[href$="hire.html"]')) {
+        var hireLink = document.createElement("a");
+        hireLink.href = "/hire.html";
+        hireLink.textContent = "Hire me";
+        if (/^\/hire(\.html)?$/.test(window.location.pathname)) hireLink.className = "active";
+        else hireLink.style.cssText = "border-color:var(--yellow-deep);font-weight:700";
+        aboutLink.after(hireLink);
+      }
       if (primaryNav && !primaryNav.hasAttribute("aria-label")) primaryNav.setAttribute("aria-label", "Primary navigation");
       sidebar.querySelectorAll("nav a.active").forEach(function (link) {
         if (!link.hasAttribute("aria-current")) link.setAttribute("aria-current", "page");
       });
       var brand = sidebar.querySelector(".logo");
-      var navIcons = { "Home":"⌂", "Series":"▦", "AI Native":"✦", "Archive":"▤", "Tags":"#", "Paper Juice":"◈", "Discover":"⌕", "About":"ⓘ", "Overview":"◎" };
+      var navIcons = { "Home":"⌂", "Series":"▦", "AI Native":"✦", "Archive":"▤", "Tags":"#", "Paper Juice":"◈", "Discover":"⌕", "About":"ⓘ", "Hire me":"✉", "Overview":"◎" };
       sidebar.querySelectorAll("nav a").forEach(function (link) {
         var label = link.textContent.trim();
         link.setAttribute("data-short", label);
